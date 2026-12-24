@@ -26,19 +26,20 @@ describe("Lark integration case matrix", () => {
     assert.deepEqual([...observed].sort(), [...LARK_CARD_COMPONENT_TYPES].sort());
   });
 
-  test.each(
-    larkCaseMatrix,
-  )("$id validates, renders, and normalizes generated form submits", (testCase) => {
-    const prepared = prepareLarkCase(testCase);
-    const observedComponents = collectCaseComponentTypes(testCase);
+  test.each(larkCaseMatrix)(
+    "$id validates, renders, and normalizes generated form submits",
+    (testCase) => {
+      const prepared = prepareLarkCase(testCase);
+      const observedComponents = collectCaseComponentTypes(testCase);
 
-    assert.equal(prepared.rendered.warnings.length, 0);
-    assert.ok(
-      prepared.rendered.callbackBindings.length >= testCase.expectedMinimumBindings,
-      `expected at least ${testCase.expectedMinimumBindings} bindings, got ${prepared.rendered.callbackBindings.length}`,
-    );
-    for (const componentType of testCase.expectedComponents) {
-      assert.ok(observedComponents.has(componentType), `${testCase.id} missing ${componentType}`);
-    }
-  });
+      assert.equal(prepared.rendered.warnings.length, 0);
+      assert.ok(
+        prepared.rendered.callbackBindings.length >= testCase.expectedMinimumBindings,
+        `expected at least ${testCase.expectedMinimumBindings} bindings, got ${prepared.rendered.callbackBindings.length}`,
+      );
+      for (const componentType of testCase.expectedComponents) {
+        assert.ok(observedComponents.has(componentType), `${testCase.id} missing ${componentType}`);
+      }
+    },
+  );
 });

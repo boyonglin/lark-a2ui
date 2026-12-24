@@ -816,10 +816,17 @@ function buildSubmittedValues(surface: SurfaceState): Record<string, unknown> {
           ? "12:00"
           : "2026-05-07";
     } else {
-      submittedValues[name] = component.props.textFieldType === "number" ? "7" : "sample value";
+      submittedValues[name] = sampleText(component.props.textFieldType);
     }
   }
   return submittedValues;
+}
+
+function sampleText(textFieldType: unknown): string {
+  if (textFieldType === "number") {
+    return "7";
+  }
+  return textFieldType === "email" ? "user@example.com" : "sample value";
 }
 
 function readFirstOptionValue(options: unknown): string | null {

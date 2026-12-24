@@ -62,21 +62,21 @@ the callback only carries an opaque id.
 For a normal button:
 
 1. Read the action metadata from the callback envelope.
-2. Look up the source A2UI component in the surface state.
-3. Resolve the component action context.
+2. Check that the source button is rendered and its action name matches.
+3. Resolve the action context.
 4. Return `userAction`.
 
 For a form submit:
 
-1. Read submitted field values from the Feishu/Lark callback.
-2. Map field names to A2UI input component ids or `name` properties.
-3. Update the surface data model for inputs that have `path` bindings.
-4. Resolve the button action context.
-5. Merge submitted values into `context`.
-6. Return `userAction`.
+1. Run the same button checks.
+2. Find the form whose `submit` is the source button, and read only that form's
+   fields. Other submitted names are ignored.
+3. Validate each field against its component.
+4. Apply the values to a copy of the data model, through their `path` bindings.
+5. Resolve the action context from that copy.
+6. Store the new data model on the surface and return `userAction`.
 
-Submitted form values should win over stale data-model values for the same
-field.
+If any step fails, the surface is left unchanged.
 
 ## Raw Feishu/Lark Extraction
 
@@ -123,15 +123,27 @@ This shape is defined in
 
 ## What The Library Should Validate
 
-The callback parser should reject or return a structured error when:
+The callback parser throws when:
 
 - The callback does not contain the A2UI envelope.
-- The `surfaceId` is unknown to the provided surface store.
-- The `sourceComponentId` is not a Button in the active surface.
+- The `surfaceId` does not match the provided surface.
+- The `sourceComponentId` is not a Button rendered on the active surface.
 - The action name does not match the source component's declared action.
-- A submitted field exceeds configured length limits.
-- A submitted option value is not one of the declared choices.
-- A raw Feishu/Lark callback extractor cannot find the renderer envelope.
+- The envelope only has an `actionId`. The host must resolve it to an
+  `actionName` first.
+
+It throws `SubmittedValueError`, with `fieldName` and `reason`, when a field:
+
+- Is `required` but missing or blank.
+- Exceeds `maxLength`.
+- Is a `number` or `email` field with a malformed value.
+- Contains an option that was not declared, a duplicate, or too many selections.
+- Is a `DateTimeInput` without a valid date or time.
+
+`TextField.validationRegexp` is not evaluated. The pattern may come from a model,
+and running it could block the host on a slow expression.
+
+Picker values keep the format Lark submits, such as `2024-04-01 +0800`.
 
 ## What The Library Should Not Decide
 

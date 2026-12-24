@@ -9,8 +9,8 @@ card while preserving a stable callback contract back to A2UI `userAction`
 events.
 
 For the upstream protocol and specification, see the official A2UI site:
-<https://a2ui.org/>. This project implements a Lark-oriented subset and a few
-experimental extensions; it is not an official A2UI renderer.
+<https://a2ui.org/>. This project implements a Lark-oriented subset; it is
+not an official A2UI renderer.
 
 ## What It Does
 
@@ -36,18 +36,37 @@ The supported catalog is intentionally smaller than the full A2UI standard
 catalog. It focuses on components that map cleanly into an IM card surface:
 text, layout, buttons, forms, text input, choices, and date input.
 
-The repository also documents an experimental dynamic data source extension for
-live surfaces such as a pixel clock. That extension is not official A2UI v0.8.
-It is tracked separately in
-[docs/dynamic-data-sources.md](docs/dynamic-data-sources.md).
+## Safety
 
-> Notice: the packaged `skills/` authoring skill is static-only and does not
-> include dynamic data source instructions or runtime support.
+A2UI output usually comes from a model, so the library treats it as untrusted:
+
+- It never executes code from messages and has no runtime dependencies. It uses
+  no Node.js APIs, so it also runs on Cloudflare Workers.
+- `renderSurface` enforces a rendering budget (component count, depth, card
+  elements, card size, options, text length) and rejects cycles. See
+  [docs/contracts.md](docs/contracts.md#rendering-budget).
+- `normalizeCallback` validates the button and every submitted field before it
+  updates the surface. A rejected callback changes nothing.
+
+Verifying the Lark event signature, authorizing the operator, and rejecting
+replayed callbacks remain the host application's job.
 
 ## Basic Usage
 
 ```ts
-import { SurfaceStore, renderSurface, normalizeCallback } from "lark-a2ui-renderer/v0_8";
+import {
+  extractLarkCallback,
+  formatValidationIssues,
+  normalizeCallback,
+  renderSurface,
+  SurfaceStore,
+  validateA2uiMessages,
+} from "lark-a2ui-renderer/v0_8";
+
+const validation = validateA2uiMessages(a2uiMessages);
+if (!validation.ok) {
+  throw new Error(formatValidationIssues(validation.issues));
+}
 
 const store = new SurfaceStore();
 store.applyMessages(a2uiMessages);
@@ -55,7 +74,9 @@ store.applyMessages(a2uiMessages);
 const rendered = renderSurface(store.getSurface("request_form"));
 // Host app sends rendered.card through Feishu/Lark OpenAPI.
 
-const userAction = normalizeCallback(store.getSurface("request_form"), normalizedCallbackInput);
+// After the host has verified the Lark event:
+const callbackInput = extractLarkCallback(rawCallback);
+const userAction = normalizeCallback(store.getSurface("request_form"), callbackInput);
 // Host app routes userAction to application logic or an LLM.
 ```
 
