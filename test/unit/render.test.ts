@@ -47,6 +47,10 @@ describe("dynamic text", () => {
     );
   });
 
+  test("keeps single line breaks", () => {
+    assert.equal(readText("1. a\nb\n\nc"), "1. a  \nb\n\nc");
+  });
+
   test("warns when a binding finds nothing", () => {
     const { warnings } = renderSurface(load([text("root", format("Hi ${/missing}"))]));
     assert.deepEqual(warnings, [
@@ -142,6 +146,22 @@ describe("Lark mapping", () => {
     );
     const column = listElements(card).find(({ tag }) => tag === "column");
     assert.equal(column?.background_style, "grey-50");
+  });
+
+  test("required choices and dates are marked like text inputs", () => {
+    const labels = (required: boolean) =>
+      listElements(
+        renderSurface(
+          load([
+            form("root", ["f"], "send"),
+            choice("f", ["a"], { required }),
+            text("label"),
+            button("send"),
+          ]),
+        ).card,
+      ).find(({ tag }) => tag === "markdown")?.content;
+    assert.equal(labels(true), "f<font color='red'>*</font>");
+    assert.equal(labels(false), "f");
   });
 
   test("the submit button is inside the form", () => {

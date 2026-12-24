@@ -78,7 +78,7 @@ function renderInstance(context: RenderContext, instance: ComponentInstance): La
   switch (component.component) {
     case "Text":
       return [
-        { tag: "markdown", content: escapeHtml(readText(context, instance, component.text)) },
+        { tag: "markdown", content: toMarkdown(readText(context, instance, component.text)) },
       ];
     case "Divider":
       return [{ tag: "hr" }];
@@ -316,10 +316,9 @@ function renderTextField(context: RenderContext, field: ComponentInstance): Lark
 
 /** Lark selects and pickers have no label of their own. */
 function renderLabel(context: RenderContext, input: ComponentInstance): LarkElement {
-  return {
-    tag: "markdown",
-    content: escapeHtml(readText(context, input, input.component.label)),
-  };
+  const label = toMarkdown(readText(context, input, input.component.label));
+  const marker = input.component.required === true ? "<font color='red'>*</font>" : "";
+  return { tag: "markdown", content: `${label}${marker}` };
 }
 
 function renderChoicePicker(context: RenderContext, picker: ComponentInstance): LarkElement {
@@ -424,9 +423,12 @@ function placeholderText(content: string) {
   return plainText([...content].slice(0, MAX_PLACEHOLDER_LENGTH).join(""));
 }
 
-/** Lark Markdown runs tags such as `<at id=all>`, which would notify everyone in the chat. */
-function escapeHtml(text: string): string {
-  return text.replace(/</g, "&#60;");
+/**
+ * Lark Markdown runs tags such as `<at id=all>`, which would notify everyone in
+ * the chat, and drops single line breaks inside list items.
+ */
+function toMarkdown(text: string): string {
+  return text.replace(/</g, "&#60;").replace(/(?<=\S)\n(?=\S)/g, "  \n");
 }
 
 function assertCardWithinLimits(card: LarkElement, limits: RenderLimits): void {
