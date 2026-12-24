@@ -24,7 +24,7 @@
     {
       "id": "intro_box",
       "component": "Box",
-      "backgroundColor": "#F5F6F7",
+      "tone": "neutral",
       "padding": 12,
       "children": ["intro"]
     },

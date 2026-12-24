@@ -12,6 +12,14 @@ const HEADER_TEMPLATES = {
     warning: "orange",
     danger: "red",
 };
+/** Lark color names, because Lark adapts them to dark mode. */
+const BOX_BACKGROUNDS = {
+    neutral: "grey-50",
+    info: "blue-50",
+    success: "green-50",
+    warning: "orange-50",
+    danger: "red-50",
+};
 /** Lark limits placeholder text to 100 characters. */
 const MAX_PLACEHOLDER_LENGTH = 100;
 export function renderSurface(surface, options = {}) {
@@ -22,7 +30,6 @@ export function renderSurface(surface, options = {}) {
         limits,
         callbackBindings: [],
         warnings: [],
-        colors: new Map(),
     };
     const isCard = root.component.component === "Card";
     const header = isCard ? renderHeader(context, root) : null;
@@ -33,7 +40,6 @@ export function renderSurface(surface, options = {}) {
         config: {
             update_multi: true,
             summary: { content: summary.slice(0, 120) },
-            ...(context.colors.size === 0 ? {} : { style: { color: buildColors(context.colors) } }),
         },
         ...(header == null ? {} : { header }),
         body: { elements },
@@ -63,8 +69,8 @@ function renderInstance(context, instance) {
             return renderContainer(context, instance, {
                 vertical_spacing: "0px",
                 padding: `${component.padding ?? 0}px`,
-                ...(typeof component.backgroundColor === "string"
-                    ? { background_style: registerColor(context, component.backgroundColor) }
+                ...(typeof component.tone === "string"
+                    ? { background_style: BOX_BACKGROUNDS[component.tone] }
                     : {}),
             });
         case "Row":
@@ -353,22 +359,6 @@ function placeholderText(content) {
 /** Lark Markdown runs tags such as `<at id=all>`, which would notify everyone in the chat. */
 function escapeHtml(text) {
     return text.replace(/</g, "&#60;");
-}
-function registerColor(context, color) {
-    const existing = context.colors.get(color);
-    if (existing !== undefined) {
-        return existing;
-    }
-    const key = `a2ui_color_${context.colors.size}`;
-    context.colors.set(color, key);
-    return key;
-}
-function buildColors(colors) {
-    return Object.fromEntries([...colors].map(([hex, key]) => {
-        const channels = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
-        const color = `rgba(${channels.join(",")},1)`;
-        return [key, { light_mode: color, dark_mode: color }];
-    }));
 }
 function assertCardWithinLimits(card, limits) {
     let elementCount = 0;

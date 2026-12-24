@@ -43,7 +43,7 @@ properties. Containers refer to children by id. One component must have the id
 | `Text` | `text*`. Markdown works; HTML is shown literally. |
 | `Column` | `children*`, `gap` |
 | `Row` | `children*`, `gap`, `justify` |
-| `Box` | `children*`, `backgroundColor`, `padding` |
+| `Box` | `children*`, `tone`, `padding` |
 | `Divider` | |
 | `Button` | `child*` (id of a `Text`), `action*`, `variant` |
 | `Form` | `children*`, `submit*` (id of a `Button`) |

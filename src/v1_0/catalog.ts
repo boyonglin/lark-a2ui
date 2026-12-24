@@ -13,8 +13,7 @@ export type PropKind =
   | "action"
   | "integer"
   | "boolean"
-  | "enum"
-  | "color";
+  | "enum";
 
 export interface PropSpec {
   kind: PropKind;
@@ -30,6 +29,8 @@ export interface ComponentSpec {
   props: Record<string, PropSpec>;
   allowedParents?: readonly string[];
 }
+
+const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 
 const children: PropSpec = {
   kind: "childList",
@@ -62,7 +63,7 @@ export const LARK_CARD_COMPONENTS = {
       subtitle: { kind: "dynamicString", description: "Smaller text under the title." },
       tone: {
         kind: "enum",
-        values: ["neutral", "info", "success", "warning", "danger"],
+        values: TONES,
         description: "Meaning of the title bar color. Defaults to neutral.",
       },
       children,
@@ -94,7 +95,11 @@ export const LARK_CARD_COMPONENTS = {
     description: "Vertical container with a background color and padding.",
     props: {
       children,
-      backgroundColor: { kind: "color", description: "Hex color such as #F5F6F7." },
+      tone: {
+        kind: "enum",
+        values: TONES,
+        description: "Meaning of the background color. No background if omitted.",
+      },
       padding: {
         kind: "integer",
         minimum: 0,
@@ -329,7 +334,5 @@ function propSchema(prop: PropSpec): Record<string, unknown> {
       return { type: "boolean", description };
     case "enum":
       return { type: "string", enum: prop.values, description };
-    case "color":
-      return { type: "string", pattern: "^#[0-9A-Fa-f]{6}$", description };
   }
 }

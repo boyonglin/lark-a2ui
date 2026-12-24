@@ -7,6 +7,7 @@ import {
   choice,
   click,
   column,
+  component,
   createSurface,
   field,
   findElement,
@@ -133,6 +134,14 @@ describe("Lark mapping", () => {
     ],
   ])("%s keeps its current value", (_name, input, value, expected) => {
     assert.partialDeepStrictEqual(inForm(input, value), expected);
+  });
+
+  test("box backgrounds use Lark colors, which adapt to dark mode", () => {
+    const { card } = renderSurface(
+      load([component("Box", "root", { tone: "neutral", children: ["a"] }), text("a")]),
+    );
+    const column = listElements(card).find(({ tag }) => tag === "column");
+    assert.equal(column?.background_style, "grey-50");
   });
 
   test("the submit button is inside the form", () => {

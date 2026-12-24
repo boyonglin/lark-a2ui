@@ -57,7 +57,7 @@ const layoutCases: LarkMatrixCase[] = [
   {
     id: "box_styled",
     components: [
-      component("Box", "root", { children: ["a"], backgroundColor: "#FFF3E0", padding: 12 }),
+      component("Box", "root", { children: ["a"], tone: "warning", padding: 12 }),
       text("a"),
     ],
   },
@@ -65,8 +65,8 @@ const layoutCases: LarkMatrixCase[] = [
     id: "box_in_row",
     components: [
       row("root", ["x", "y"]),
-      component("Box", "x", { children: ["a"], backgroundColor: "#E8F5E9" }),
-      component("Box", "y", { children: ["b"], backgroundColor: "#FFEBEE" }),
+      component("Box", "x", { children: ["a"], tone: "success" }),
+      component("Box", "y", { children: ["b"], tone: "danger" }),
       text("a"),
       text("b"),
     ],

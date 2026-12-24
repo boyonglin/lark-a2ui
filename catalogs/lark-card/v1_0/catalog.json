@@ -129,10 +129,16 @@
           "$ref": "common_types.json#/$defs/ChildList",
           "description": "Child component ids, or {componentId, path} to repeat one component for each item of a list."
         },
-        "backgroundColor": {
+        "tone": {
           "type": "string",
-          "pattern": "^#[0-9A-Fa-f]{6}$",
-          "description": "Hex color such as #F5F6F7."
+          "enum": [
+            "neutral",
+            "info",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "description": "Meaning of the background color. No background if omitted."
         },
         "padding": {
           "type": "integer",

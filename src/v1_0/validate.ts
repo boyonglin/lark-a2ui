@@ -291,10 +291,6 @@ function checkProp(prop: PropSpec, value: unknown, path: string, report: Report)
         report(path, `Expected one of: ${prop.values?.join(", ")}`);
       }
       return;
-    case "color":
-      if (typeof value !== "string" || !/^#[0-9A-Fa-f]{6}$/.test(value)) {
-        report(path, "Expected a hex color such as #F5F6F7");
-      }
   }
 }
 
