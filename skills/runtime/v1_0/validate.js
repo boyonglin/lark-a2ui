@@ -8,7 +8,7 @@ import { PROTOCOL_VERSION } from "./types.js";
 const IDENTIFIER = /^[\p{XID_Start}_][\p{XID_Continue}]*$/u;
 /**
  * Validates messages by structure first, then by rendering every surface they
- * leave active. All structural problems are reported together.
+ * change. All structural problems are reported together.
  */
 export function validateA2uiMessages(input, options = {}) {
     const issues = [];
@@ -29,6 +29,9 @@ export function validateA2uiMessages(input, options = {}) {
         return finish();
     }
     const store = new SurfaceStore();
+    for (const [surfaceId, surface] of options.store?.surfaces ?? []) {
+        store.surfaces.set(surfaceId, { ...surface });
+    }
     for (const [index, message] of input.entries()) {
         try {
             store.applyMessages(message);
@@ -38,8 +41,9 @@ export function validateA2uiMessages(input, options = {}) {
             return finish();
         }
     }
+    const changedIds = new Set(input.map(readSurfaceId));
     for (const surface of store.surfaces.values()) {
-        if (checkReferences(surface, report)) {
+        if (changedIds.has(surface.surfaceId) && checkReferences(surface, report)) {
             renderForValidation(surface, options, report, renderedSurfaceIds);
         }
     }
@@ -62,7 +66,14 @@ export function checkComponents(value, path, report) {
     }
 }
 /** Rejects data that is too deep or that could reach an object's prototype. */
-export function checkData(value, path, report, depth = 0) {
+export const checkData = (value, path, report) => {
+    checkKeys(value, path, report, isUnsafeKey);
+};
+/** Like `checkData`, but `@` directives are only allowed at the top of a dynamic value. */
+const checkLiteral = (value, path, report) => {
+    checkKeys(value, path, report, (key) => isUnsafeKey(key) || /^@(?!@)/.test(key));
+};
+function checkKeys(value, path, report, isForbidden, depth = 0) {
     if (typeof value !== "object" || value === null) {
         return;
     }
@@ -71,11 +82,11 @@ export function checkData(value, path, report, depth = 0) {
         return;
     }
     for (const [key, entry] of Object.entries(value)) {
-        if (isUnsafeKey(key)) {
+        if (isForbidden(key)) {
             report(`${path}/${key}`, `Data key '${key}' is not allowed`);
         }
         else {
-            checkData(entry, `${path}/${key}`, report, depth + 1);
+            checkKeys(entry, `${path}/${key}`, report, isForbidden, depth + 1);
         }
     }
 }
@@ -338,7 +349,7 @@ const checkActionContext = (value, path, report) => {
             checkDynamicString(entry, `${path}/${key}`, report);
         }
         else {
-            checkData(entry, `${path}/${key}`, report);
+            checkLiteral(entry, `${path}/${key}`, report);
         }
     }
 };
@@ -372,6 +383,10 @@ function readReferences(component) {
         ["child", child],
         ["submit", submit],
     ];
+}
+function readSurfaceId(message) {
+    const { version: _version, ...body } = message;
+    return Object.values(body)[0].surfaceId;
 }
 function readMessage(error) {
     return error instanceof Error ? error.message : String(error);

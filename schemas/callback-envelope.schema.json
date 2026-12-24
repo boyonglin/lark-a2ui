@@ -16,7 +16,7 @@
     "instanceId": {
       "type": "string",
       "minLength": 1,
-      "description": "Component id, followed by the item position inside a list."
+      "description": "Component id, followed by `-<position>` for each enclosing list."
     },
     "actionName": {
       "type": "string",

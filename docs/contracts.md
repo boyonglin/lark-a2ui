@@ -12,6 +12,9 @@ Behavior that every implementation of this renderer should share.
 
 ## Validation
 
+To check updates to surfaces that already exist, pass
+`{ store }`; it is not modified.
+
 `validateA2uiMessages(messages)` reports all structural problems together. Each
 issue has a JSON Pointer `path`, a `message`, and a `severity`. Only errors make
 `ok` false. An unresolved binding in messages is a warning; in a template it is

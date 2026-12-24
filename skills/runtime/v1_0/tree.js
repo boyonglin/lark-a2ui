@@ -70,7 +70,7 @@ export function expandSurface(surface, limits) {
         return items.map((_, index) => visit(componentId, {
             ...placement,
             scope: { path: `${listPath}/${index}`, index },
-            suffix: `${placement.suffix}_${index}`,
+            suffix: `${placement.suffix}-${index}`,
         }));
     };
     return visit("root", {

@@ -101,6 +101,16 @@ describe("rendering budget", () => {
       /use Form.submit/,
     ],
     [
+      "inputs that share a path",
+      inForm(field("TextField", "f"), field("TextField", "g", { value: { "@path": "/form/f/x" } })),
+      /'f' and 'g' store answers at the same path/,
+    ],
+    [
+      "inputs that replace all data",
+      inForm(field("TextField", "f", { value: { "@path": "/" } })),
+      /cannot replace the whole data model/,
+    ],
+    [
       "nested cards",
       [column("root", ["c"]), component("Card", "c", { title: "t", children: [] })],
       /can only be the root/,
@@ -204,6 +214,11 @@ describe("callback validation", () => {
       SubmittedValueError,
     );
     assert.deepEqual(surface.dataModel, before);
+  });
+
+  test("an optional field missing from the submission is cleared", () => {
+    const surface = load(inForm(choice("f", ["a", "b"])), { form: { f: ["a"] } });
+    assert.deepEqual(click(surface, "submit", {}).action.context, { value: [] });
   });
 
   test("only fields of the submitted form are applied", () => {

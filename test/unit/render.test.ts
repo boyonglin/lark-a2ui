@@ -47,6 +47,14 @@ describe("dynamic text", () => {
     );
   });
 
+  test("shows links that are not https as text", () => {
+    assert.equal(
+      readText("[a](https://a.co) [b](http://b.co)"),
+      "[a](https://a.co) [b]&#40;http://b.co)",
+    );
+    assert.equal(readText("[a]\n\n[a]: http://a.co"), "[a]\n\n[a]&#58; http://a.co");
+  });
+
   test("keeps single line breaks", () => {
     assert.equal(readText("1. a\nb\n\nc"), "1. a  \nb\n\nc");
   });
@@ -83,11 +91,20 @@ describe("repeated lists", () => {
     const surface = load(components, data);
     assert.deepEqual(
       renderSurface(surface).callbackBindings.map((binding) => binding.instanceId),
-      ["pick_0_0", "pick_0_1", "pick_1_0"],
+      ["pick-0-0", "pick-0-1", "pick-1-0"],
     );
-    const { action } = click(surface, "pick_0_1");
+    const { action } = click(surface, "pick-0-1");
     assert.equal(action.sourceComponentId, "pick");
     assert.deepEqual(action.context, { id: "a2", first: "A", position: 1 });
+  });
+
+  test("warns when a list path finds nothing, but not for an empty list", () => {
+    const list = [column("root", { componentId: "a", path: "/items" }), text("a")];
+    assert.equal(renderSurface(load(list, { items: [] })).warnings.length, 0);
+    assert.equal(
+      renderSurface(load(list, { itmes: [1] })).warnings[0]?.message,
+      "No list at '/items'",
+    );
   });
 
   test("a list path that is not a list is rejected", () => {
@@ -162,6 +179,32 @@ describe("Lark mapping", () => {
       ).find(({ tag }) => tag === "markdown")?.content;
     assert.equal(labels(true), "f<font color='red'>*</font>");
     assert.equal(labels(false), "f");
+  });
+
+  test("warns that an initial time loses its offset", () => {
+    const warnings = (value: string) =>
+      renderSurface(
+        load(
+          [
+            form("root", ["f"], "send"),
+            field("DateTimeInput", "f", { enableTime: true }),
+            text("label"),
+            button("send", { f: { "@path": "/form/f" } }),
+          ],
+          { form: { f: value } },
+        ),
+      ).warnings.map(({ code }) => code);
+    assert.deepEqual(warnings("2026-05-07T01:30:00Z"), ["TIME_OFFSET_IGNORED"]);
+    assert.deepEqual(warnings("2026-05-07 09:30"), []);
+  });
+
+  test("options from data need a plain text label", () => {
+    const open = (label: unknown) =>
+      inForm(field("ChoicePicker", "f", { options: { "@path": "/form/f" } }), [
+        { label, value: "a" },
+      ]);
+    assert.throws(() => open(undefined), /needs a text label/);
+    assert.throws(() => open({ "@path": "/secret" }), /needs a text label/);
   });
 
   test("the submit button is inside the form", () => {

@@ -8,7 +8,7 @@ import type { A2uiComponent, SurfaceState } from "./types.js";
 
 /** One rendered occurrence of a component, bound to its data scope. */
 export interface ComponentInstance {
-  /** Unique per card. Used as the Lark component `name`. */
+  /** Unique per card: list items append `-<index>`, which ids cannot contain. Used as the Lark `name`. */
   id: string;
   component: A2uiComponent;
   scope: Scope;
@@ -101,7 +101,7 @@ export function expandSurface(surface: SurfaceState, limits: RenderLimits): Comp
       visit(componentId, {
         ...placement,
         scope: { path: `${listPath}/${index}`, index },
-        suffix: `${placement.suffix}_${index}`,
+        suffix: `${placement.suffix}-${index}`,
       }),
     );
   };

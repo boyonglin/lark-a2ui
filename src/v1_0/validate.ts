@@ -25,6 +25,8 @@ export interface ValidationResult {
 export interface ValidationOptions {
   /** Rendering budget overrides. Use the same values as `renderSurface`. */
   limits?: Partial<RenderLimits>;
+  /** Surfaces the messages may update. They are not modified. */
+  store?: SurfaceStore;
 }
 
 type Report = (path: string, message: string, severity?: ValidationIssue["severity"]) => void;
@@ -34,7 +36,7 @@ const IDENTIFIER = /^[\p{XID_Start}_][\p{XID_Continue}]*$/u;
 
 /**
  * Validates messages by structure first, then by rendering every surface they
- * leave active. All structural problems are reported together.
+ * change. All structural problems are reported together.
  */
 export function validateA2uiMessages(
   input: unknown,
@@ -60,6 +62,9 @@ export function validateA2uiMessages(
   }
 
   const store = new SurfaceStore();
+  for (const [surfaceId, surface] of options.store?.surfaces ?? []) {
+    store.surfaces.set(surfaceId, { ...surface });
+  }
   for (const [index, message] of (input as A2uiMessage[]).entries()) {
     try {
       store.applyMessages(message);
@@ -68,8 +73,9 @@ export function validateA2uiMessages(
       return finish();
     }
   }
+  const changedIds = new Set((input as A2uiMessage[]).map(readSurfaceId));
   for (const surface of store.surfaces.values()) {
-    if (checkReferences(surface, report)) {
+    if (changedIds.has(surface.surfaceId) && checkReferences(surface, report)) {
       renderForValidation(surface, options, report, renderedSurfaceIds);
     }
   }
@@ -95,7 +101,22 @@ export function checkComponents(value: unknown, path: string, report: Report): v
 }
 
 /** Rejects data that is too deep or that could reach an object's prototype. */
-export function checkData(value: unknown, path: string, report: Report, depth = 0): void {
+export const checkData: Check = (value, path, report) => {
+  checkKeys(value, path, report, isUnsafeKey);
+};
+
+/** Like `checkData`, but `@` directives are only allowed at the top of a dynamic value. */
+const checkLiteral: Check = (value, path, report) => {
+  checkKeys(value, path, report, (key) => isUnsafeKey(key) || /^@(?!@)/.test(key));
+};
+
+function checkKeys(
+  value: unknown,
+  path: string,
+  report: Report,
+  isForbidden: (key: string) => boolean,
+  depth = 0,
+): void {
   if (typeof value !== "object" || value === null) {
     return;
   }
@@ -104,10 +125,10 @@ export function checkData(value: unknown, path: string, report: Report, depth = 
     return;
   }
   for (const [key, entry] of Object.entries(value)) {
-    if (isUnsafeKey(key)) {
+    if (isForbidden(key)) {
       report(`${path}/${key}`, `Data key '${key}' is not allowed`);
     } else {
-      checkData(entry, `${path}/${key}`, report, depth + 1);
+      checkKeys(entry, `${path}/${key}`, report, isForbidden, depth + 1);
     }
   }
 }
@@ -418,7 +439,7 @@ const checkActionContext: Check = (value, path, report) => {
     } else if (isRecord(entry) && ("@path" in entry || "@call" in entry)) {
       checkDynamicString(entry, `${path}/${key}`, report);
     } else {
-      checkData(entry, `${path}/${key}`, report);
+      checkLiteral(entry, `${path}/${key}`, report);
     }
   }
 };
@@ -454,6 +475,11 @@ function readReferences(component: A2uiComponent): [string, unknown][] {
     ["child", child],
     ["submit", submit],
   ];
+}
+
+function readSurfaceId(message: A2uiMessage): string {
+  const { version: _version, ...body } = message;
+  return (Object.values(body)[0] as { surfaceId: string }).surfaceId;
 }
 
 function readMessage(error: unknown): string {

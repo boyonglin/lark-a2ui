@@ -1,7 +1,7 @@
 import { isInputComponent, LARK_CARD_CATALOG_ID } from "./catalog.js";
 import { ROOT_SCOPE, readPaths, resolvePath } from "./expression.js";
 import { isRecord } from "./json.js";
-import { resolveLimits } from "./limits.js";
+import { MAX_DATA_DEPTH, resolveLimits } from "./limits.js";
 import { SurfaceStore } from "./surface.js";
 import { expandSurface, walkInstances } from "./tree.js";
 import type { A2uiComponent, CreateSurfaceMessage } from "./types.js";
@@ -90,6 +90,7 @@ export function validateTemplate(
     return fail();
   }
   checkAllRendered(message, options, report);
+  checkWithoutOptionalData(template, options, report);
   return issues.length > 0 ? fail() : result;
 }
 
@@ -115,6 +116,36 @@ export function instantiateTemplate(
     throw new Error(`Cannot fill template '${template.name}':\n${formatValidationIssues(issues)}`);
   }
   return message;
+}
+
+/** Optional data may be missing in use, so the card must also render without it. */
+function checkWithoutOptionalData(
+  template: CardTemplate,
+  options: ValidationOptions,
+  report: (path: string, message: string) => void,
+): void {
+  const spec: ParameterSpec = { type: "object", properties: template.parameters };
+  const data = omitOptional(spec, template.sampleData) as Record<string, unknown>;
+  const { issues } = validateA2uiMessages([createMessage(template, "preview", data)], options);
+  for (const { path, message, severity } of issues) {
+    if (severity === "error") {
+      report(path, `Without optional parameters: ${message}`);
+    }
+  }
+}
+
+function omitOptional(spec: ParameterSpec, value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => omitOptional(spec.items as ParameterSpec, item));
+  }
+  if (!isRecord(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(spec.properties ?? {})
+      .filter(([, property]) => property.required !== false)
+      .map(([name, property]) => [name, omitOptional(property, value[name])]),
+  );
 }
 
 /** Finds components nothing refers to, and list items that empty sample data left untested. */
@@ -158,6 +189,7 @@ function checkParameters(
   value: unknown,
   path: string,
   report: (path: string, message: string) => void,
+  depth = 0,
 ): void {
   if (!isRecord(value)) {
     report(path, "Expected an object that maps each name to its type");
@@ -167,7 +199,7 @@ function checkParameters(
     if (!isIdentifier(name)) {
       report(`${path}/${name}`, "Expected a name made of letters, digits, and underscores");
     }
-    checkParameter(spec, `${path}/${name}`, report);
+    checkParameter(spec, `${path}/${name}`, report, depth);
   }
 }
 
@@ -175,9 +207,14 @@ function checkParameter(
   spec: unknown,
   path: string,
   report: (path: string, message: string) => void,
+  depth = 0,
 ): void {
   if (!isRecord(spec)) {
     report(path, "Parameter must be an object with a type");
+    return;
+  }
+  if (depth > MAX_DATA_DEPTH) {
+    report(path, `Parameters must not nest deeper than ${MAX_DATA_DEPTH} levels`);
     return;
   }
   for (const key of Object.keys(spec).filter((entry) => !PARAMETER_KEYS.includes(entry))) {
@@ -190,10 +227,10 @@ function checkParameter(
     report(`${path}/required`, "Expected true or false");
   }
   if (spec.type === "array") {
-    checkParameter(spec.items, `${path}/items`, report);
+    checkParameter(spec.items, `${path}/items`, report, depth + 1);
   }
   if (spec.type === "object") {
-    checkParameters(spec.properties, `${path}/properties`, report);
+    checkParameters(spec.properties, `${path}/properties`, report, depth + 1);
   }
 }
 

@@ -26,13 +26,13 @@ Every event button carries an envelope as its callback value, defined in
 {
   "__a2ui_lark": "v1_0",
   "surfaceId": "task_list",
-  "instanceId": "done_1",
+  "instanceId": "done-1",
   "actionName": "complete_task"
 }
 ```
 
 `instanceId` is the component id. Inside a list, the item's position is added, so
-the second `done` button is `done_1`. The context is resolved from the stored
+the second `done` button is `done-1`. The context is resolved from the stored
 surface, never taken from the callback.
 
 If list items were added, removed, or reordered after the card was sent, the same
@@ -50,6 +50,8 @@ name matches. For a form, it reads only that form's fields and throws
 - is not a valid number or email
 - is not one of the options, is repeated, or exceeds a single choice
 - is not a valid date or time of the requested kind
+
+An optional field that is missing from the submission is stored as empty.
 
 The surface changes only after every check has passed.
 

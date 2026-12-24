@@ -112,6 +112,17 @@ function renderInstance(context: RenderContext, instance: ComponentInstance): La
 }
 
 function renderChildren(context: RenderContext, instance: ComponentInstance): LarkElement[] {
+  const { children, id } = instance.component;
+  if (isRecord(children)) {
+    const path = resolvePath(children.path as string, instance.scope);
+    if (getJsonPointer(context.surface.dataModel, path) === undefined) {
+      context.warnings.push({
+        code: "UNRESOLVED_BINDING",
+        componentId: id,
+        message: `No list at '${children.path}'`,
+      });
+    }
+  }
   return instance.children.flatMap((child) => renderInstance(context, child));
 }
 
@@ -186,6 +197,7 @@ function renderForm(context: RenderContext, form: ComponentInstance): LarkElemen
   if (!isRecord(submit.component.action) || !isRecord(submit.component.action.event)) {
     throw new Error(`Form.submit '${submit.id}' must use an event action`);
   }
+  assertSeparateInputPaths(form);
   return {
     tag: "form",
     name: form.id,
@@ -283,6 +295,23 @@ function checkEventData(
   }
 }
 
+/** Inputs that share a path would overwrite each other's answers. */
+function assertSeparateInputPaths(form: ComponentInstance): void {
+  const inputs = [...walkInstances(form)].filter(isInput);
+  for (const [index, input] of inputs.entries()) {
+    const path = readInputPath(input);
+    if (path === "") {
+      throw new Error(`Input '${input.id}' cannot replace the whole data model`);
+    }
+    for (const other of inputs.slice(0, index)) {
+      const otherPath = readInputPath(other);
+      if (containsPath(path, otherPath) || containsPath(otherPath, path)) {
+        throw new Error(`Inputs '${other.id}' and '${input.id}' store answers at the same path`);
+      }
+    }
+  }
+}
+
 function isInput({ component }: ComponentInstance): boolean {
   return isInputComponent(component.component);
 }
@@ -362,6 +391,13 @@ function renderDateTimeInput(context: RenderContext, input: ComponentInstance): 
   const value = String(readInitialValue(context, input) ?? "");
   const date = /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0];
   const time = /(?:^|[ T])(\d{2}:\d{2})/.exec(value)?.[1];
+  if (time !== undefined && /(?:Z|[+-]\d{2}:?\d{2})$/.test(value)) {
+    context.warnings.push({
+      code: "TIME_OFFSET_IGNORED",
+      componentId: input.component.id,
+      message: "Lark shows initial times without their UTC offset; use the reader's local time",
+    });
+  }
   const base = {
     name: input.id,
     placeholder: placeholderText(readText(context, input, input.component.label)),
@@ -425,10 +461,15 @@ function placeholderText(content: string) {
 
 /**
  * Lark Markdown runs tags such as `<at id=all>`, which would notify everyone in
- * the chat, and drops single line breaks inside list items.
+ * the chat, and drops single line breaks inside list items. Link targets other
+ * than https are shown as text.
  */
 function toMarkdown(text: string): string {
-  return text.replace(/</g, "&#60;").replace(/(?<=\S)\n(?=\S)/g, "  \n");
+  return text
+    .replace(/</g, "&#60;")
+    .replace(/\]\((?!\s*https:\/\/)/gi, "]&#40;")
+    .replace(/\]:/g, "]&#58;")
+    .replace(/(?<=\S)\n(?=\S)/g, "  \n");
 }
 
 function assertCardWithinLimits(card: LarkElement, limits: RenderLimits): void {

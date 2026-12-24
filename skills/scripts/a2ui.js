@@ -47,9 +47,14 @@ if (name === "--help" || name === "-h") {
 function list(directory) {
   const files = readdirSync(directory).filter((file) => file.endsWith(".json"));
   print(
-    files.map((file) => {
-      const { name, description, parameters } = readTemplate(join(directory, file));
-      return { file, name, description, parameters };
+    files.flatMap((file) => {
+      try {
+        const { name, description, parameters } = readTemplate(join(directory, file));
+        return [{ file, name, description, parameters }];
+      } catch (error) {
+        console.error(`Skipped: ${error.message}`);
+        return [];
+      }
     }),
   );
 }

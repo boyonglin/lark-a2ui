@@ -70,7 +70,7 @@ export interface A2uiActionEvent {
 }
 
 export interface RenderWarning {
-  code: "UNRESOLVED_BINDING" | "UNSENT_INPUT";
+  code: "UNRESOLVED_BINDING" | "UNSENT_INPUT" | "TIME_OFFSET_IGNORED";
   message: string;
   componentId: string;
 }

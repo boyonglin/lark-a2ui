@@ -74,7 +74,7 @@ describe("reuse", () => {
       listElements(renderSurface(surface).card).filter((element) => element.tag === "button")
         .length;
     assert.deepEqual([buttons(first), buttons(second)], [2, 0]);
-    assert.deepEqual(click(first, "done_1").action.context, { id: "b" });
+    assert.deepEqual(click(first, "done-1").action.context, { id: "b" });
     assert.deepEqual(template.sampleData, { title: "Sample", note: "n", items: [{ id: "1" }] });
   });
 
@@ -103,6 +103,42 @@ function withForm(path: string, context: Record<string, unknown>) {
 }
 
 describe("template validation", () => {
+  test("ids that look like list positions do not collide", () => {
+    const source = {
+      ...template,
+      components: [
+        ...template.components.filter(({ id }) => id !== "root"),
+        component("Card", "root", { title: "t", children: ["note", "list", "item_1"] }),
+        row("item_1", ["label"]),
+      ],
+      parameters: { note: template.parameters.note, items: template.parameters.items },
+      sampleData: { note: "n", items: [{ id: "1" }] },
+    } as CardTemplate;
+    assert.deepEqual(validateTemplate(source).issues, []);
+    renderSurface(open(source, "s", { items: [{ id: "1" }, { id: "2" }] }));
+  });
+
+  test("bounds nested parameter definitions", () => {
+    let spec: Record<string, unknown> = { type: "string" };
+    for (let depth = 0; depth < 20_000; depth += 1) {
+      spec = { type: "array", items: spec };
+    }
+    const { issues } = validateTemplate({ ...template, parameters: { a: spec } });
+    assert.match(issues[0]?.message ?? "", /nest deeper than 32/);
+  });
+
+  test("optional parameters must really be optional", () => {
+    const action = { functionCall: { "@call": "openUrl", args: { url: { "@path": "/u" } } } };
+    const { issues } = validateTemplate({
+      name: "link",
+      description: "d",
+      parameters: { u: { type: "string", required: false } },
+      components: [text("label"), button("root", {}, { action })],
+      sampleData: { u: "https://a.co" },
+    });
+    assert.match(issues[0]?.message ?? "", /Without optional parameters: .* https link/);
+  });
+
   test.each<[string, Record<string, unknown>, string, RegExp]>([
     ["a missing description", { description: " " }, "/description", /when to use/],
     ["a bad name", { name: "my-card" }, "/name", /letters/],

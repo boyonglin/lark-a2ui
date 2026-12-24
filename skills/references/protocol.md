@@ -20,7 +20,8 @@
 - `description`: when to use the template. People and agents search by it.
 - `parameters`: `type` is `string`, `number`, `boolean`, `array`, or `object`.
   Arrays need `items`; objects need `properties`. Parameters are required unless
-  `"required": false`.
+  `"required": false`. The card must also work without the optional ones, so do
+  not use them for links or option lists.
 - `sampleData`: must match the parameters and fill every binding. Give each list
   at least one item, so that its components are tested.
 
@@ -131,7 +132,10 @@ answers are not sent. Buttons outside the form cannot read them.
 ```
 
 - Keep answers under `/form`, separate from the parameters.
-- To prefill an input, point `value` at a parameter.
+- Each input needs its own path. Inside a list, use a relative path such as
+  `answer`.
+- To prefill an input, point `value` at a parameter. Give times in the reader's
+  local time without an offset, such as `2026-05-07 09:30`.
 - `ChoicePicker` answers are always lists. Its `options` are a list of
   `{ "label", "value" }`, or a path to one.
 - `DateTimeInput` answers look like `2026-05-07 09:30 +0800`.

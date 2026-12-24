@@ -55,7 +55,7 @@ that it passed.
 
 Templates and messages usually come from a model, so they are treated as
 untrusted. The library never runs code from them, enforces Lark's card limits,
-shows HTML literally, opens only https links, and checks every submitted field
+shows HTML literally, allows only https targets in buttons and Markdown links, and checks every submitted field
 before changing anything. It has no runtime dependencies and uses no Node.js
 APIs, so it also runs on Cloudflare Workers.
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "vitest";
 import type { A2uiComponent } from "../../src/v1_0/index.js";
-import { buildCatalog, validateA2uiMessages } from "../../src/v1_0/index.js";
+import { buildCatalog, SurfaceStore, validateA2uiMessages } from "../../src/v1_0/index.js";
 import {
   button,
   choice,
@@ -73,6 +73,25 @@ describe("message validation", () => {
         `${base}/7/value`,
         `${base}/7/options`,
       ],
+    );
+  });
+
+  test("validates updates against existing surfaces without changing them", () => {
+    const store = new SurfaceStore();
+    store.applyMessages(createSurface([text("root", { "@path": "/a" })], { a: 1 }));
+    const update = (value: unknown) => [
+      { version: "1.0", updateDataModel: { surfaceId: "s", path: "/a", value } },
+    ];
+    assert.deepEqual(validateA2uiMessages(update(2), { store }).issues, []);
+    assert.equal(validateA2uiMessages(update("x".repeat(10_001)), { store }).ok, false);
+    assert.deepEqual(store.getSurface("s").dataModel, { a: 1 });
+  });
+
+  test("rejects directives nested in event data", () => {
+    const context = { a: { b: { "@call": "formatString" } } };
+    assert.match(
+      validate([text("label"), button("root", context)]).issues[0]?.message ?? "",
+      /'@call' is not allowed/,
     );
   });
 

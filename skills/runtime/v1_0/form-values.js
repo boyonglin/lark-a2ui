@@ -24,7 +24,8 @@ export function readPickerMode(input) {
 /** Options may come from the data model, so they are checked every time. */
 export function readOptions(picker, dataModel, scope) {
     const { options } = picker;
-    const list = isRecord(options)
+    const isBound = isRecord(options);
+    const list = isBound
         ? getJsonPointer(dataModel, resolvePath(options["@path"], scope))
         : options;
     if (!Array.isArray(list) || list.length === 0) {
@@ -39,12 +40,18 @@ export function readOptions(picker, dataModel, scope) {
             throw new Error(`ChoicePicker '${picker.id}' has a duplicate option '${option.value}'`);
         }
         values.add(option.value);
-        return { label: resolveText(option.label, dataModel, scope), value: option.value };
+        // Labels from the data model are plain data, so directives in them are not resolved.
+        const label = isBound ? option.label : resolveText(option.label, dataModel, scope);
+        if (typeof label !== "string" || label.trim().length === 0) {
+            throw new Error(`ChoicePicker '${picker.id}' option '${option.value}' needs a text label`);
+        }
+        return { label, value: option.value };
     });
 }
 /**
  * Validates the values submitted for `form` and returns the data model with
- * them applied. Values that do not belong to one of its fields are ignored.
+ * them applied. A field missing from the submission counts as empty. Values that
+ * do not belong to one of its fields are ignored.
  */
 export function readFormValues(dataModel, form, submittedValues) {
     let updated = dataModel;
@@ -52,11 +59,7 @@ export function readFormValues(dataModel, form, submittedValues) {
         if (!isInputComponent(component.component)) {
             continue;
         }
-        if (!Object.hasOwn(submittedValues, id)) {
-            assertNotRequired(component, id);
-            continue;
-        }
-        const submitted = submittedValues[id];
+        const submitted = Object.hasOwn(submittedValues, id) ? submittedValues[id] : null;
         const value = component.component === "ChoicePicker"
             ? readSelections(component, id, submitted, readOptions(component, dataModel, scope))
             : component.component === "DateTimeInput"
