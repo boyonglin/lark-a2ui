@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:a2ui:lark-card:v0_8:normalized-callback-input",
+  "$id": "urn:a2ui:lark-card:v1_0:normalized-callback-input",
   "title": "A2UI Lark Card Normalized Callback Input",
   "description": "Platform-extracted callback input consumed by the semantic callback normalizer.",
   "type": "object",
@@ -11,19 +11,27 @@
     },
     "submittedValues": {
       "type": "object",
-      "description": "Field values extracted from the Feishu/Lark callback. Keys are A2UI field names.",
+      "description": "Field values from the Lark callback. Keys are component instance ids.",
       "additionalProperties": {
         "oneOf": [
-          { "type": "string" },
-          { "type": "number" },
-          { "type": "boolean" },
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
           {
             "type": "array",
             "items": {
               "type": "string"
             }
           },
-          { "type": "null" }
+          {
+            "type": "null"
+          }
         ]
       }
     },
@@ -37,21 +45,5 @@
       "additionalProperties": true
     }
   },
-  "required": ["envelope"],
-  "allOf": [
-    {
-      "if": {
-        "not": {
-          "required": ["submittedValues"]
-        }
-      },
-      "then": {
-        "properties": {
-          "submittedValues": {
-            "default": {}
-          }
-        }
-      }
-    }
-  ]
+  "required": ["envelope"]
 }

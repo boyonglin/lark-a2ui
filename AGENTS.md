@@ -1,40 +1,24 @@
 # lark-a2ui-renderer Agent Guide
 
-This directory is an experimental standalone TypeScript package for rendering a
-constrained A2UI v0.8 subset into Feishu/Lark interactive card JSON.
+Standalone TypeScript package that lets an agent turn a person's request into a
+reusable Feishu/Lark card, using A2UI v1.0.
 
 ## Project Goal
 
-Build a reusable, application-independent renderer library:
-
-1. Accept A2UI v0.8 server messages from an LLM or host application.
-2. Validate the supported Lark-card catalog subset.
-3. Maintain A2UI surface state.
-4. Compile the surface into Feishu/Lark Card JSON 2.0.
-5. Inject callback metadata for interactive controls.
-6. Normalize callbacks into A2UI `userAction` events.
+1. Give agents a small component catalog and a skill for writing card templates.
+2. Validate templates and messages with errors an agent can act on.
+3. Fill templates with data and compile them to Feishu/Lark Card JSON 2.0.
+4. Normalize callbacks into A2UI `action` events.
 
 The package must not own application business logic, LLM calls in production,
 message routing, persistence, or authorization decisions.
 
 ## Versioning
 
-Follow the official A2UI renderer layout:
-
-- `src/index.ts` re-exports the default supported version.
-- `src/v0_8/` contains the current implementation.
-- Future protocol versions must go into separate directories such as
-  `src/v0_9/`; do not mix protocol implementations.
-- Package exports include `.` and `./v0_8`.
-
-Current target:
-
-- A2UI protocol: v0.8 stable.
-- Catalog id: `urn:a2ui:catalog:lark-card:v0_8`.
-- v0.9 work is intentionally out of scope for now.
-- The former dynamic data source runtime, `Grid` component, and Lark publisher
-  were removed on purpose. Do not reintroduce code execution, timers, or
-  network I/O into this package.
+- `src/v1_0/` is the only implementation. v0.8 was removed, not kept alongside.
+- Catalog id: `urn:a2ui:catalog:lark-card:v1_0`.
+- Follow the published A2UI v1.0 schemas for everything the catalog supports.
+- Do not add code execution, timers, or network I/O to this package.
 
 ## Important Local Rules
 
@@ -54,26 +38,13 @@ Current target:
 
 ## Key Files
 
-- `src/v0_8/types.ts`: A2UI subset and renderer contract types.
-- `src/v0_8/surface.ts`: Applies A2UI v0.8 messages to surface state.
-- `src/v0_8/render.ts`: Compiles A2UI surfaces into Feishu/Lark Card JSON.
-- `src/v0_8/callback.ts`: Extracts Feishu/Lark `card.action.trigger`
-  callbacks into normalized callback input and normalizes that into A2UI
-  `userAction`.
-- `src/v0_8/form-values.ts`: Validates submitted form fields.
-- `src/v0_8/tree.ts`: Component tree traversal and structural checks.
-- `src/v0_8/limits.ts`: Rendering budget and its defaults.
-- `src/v0_8/validate.ts`: Renderer-specific semantic validator.
-- `catalogs/lark-card/v0_8/catalog.json`: Current supported A2UI catalog subset.
-- `docs/llm-authoring.md`: Instruction sheet for LLM JSON generation tests.
-- `fixtures/`: Stable semantic fixtures.
-- `skills/`: Distributable agent skill for authoring and validating this A2UI
-  subset. It must stay usable without the full source repository.
-- `scripts/sync-skill-runtime.js`: Copies compiled v0.8 runtime files into
-  `skills/runtime/v0_8` for standalone skill distribution.
-- `test/support/lark-case-matrix.ts`: Shared generated case matrix for offline
-  and real Lark integration tests.
-- `.env.integration.example`: Template for real LLM/Lark integration settings.
+- `docs/architecture.md`: modules, data flow, and protocol coverage.
+- `src/v1_0/catalog.ts`: component definitions. Validation reads them, and
+  `scripts/build-catalog.js` generates `catalogs/` from them.
+- `skills/`: distributable agent skill, including its templates. It must work
+  without the rest of the repository.
+- `scripts/sync-skill-runtime.js`: copies the compiled runtime into `skills/runtime`.
+- `test/support/lark-case-matrix.ts`: cases shared by unit and real Lark tests.
 
 ## Development Commands
 
@@ -96,9 +67,8 @@ pnpm precommit
 
 `pnpm check` runs lint, format check, build, and unit tests.
 
-`pnpm build` also refreshes the standalone skill runtime under
-`skills/runtime/`. If `src/v0_8` changes, run `pnpm build` and commit the
-updated runtime files with the source changes.
+`pnpm build` also regenerates `skills/runtime/` and `catalogs/`. Commit them with
+the source changes.
 
 The skill body should remain user-facing and generic. Put protocol details and
 examples under `skills/references/`; put repository maintenance notes here in
@@ -127,8 +97,8 @@ A2UI_LLM_MODEL=google/gemini-3-flash-preview
 A2UI_LLM_BASE_URL=https://openrouter.ai/api/v1
 ```
 
-The test sends `docs/llm-authoring.md` plus the catalog JSON, validates model
-output, renders it, and checks callback bindings and component coverage.
+The test gives the model the skill and a plain-language instruction, returns
+validation errors to it for up to three attempts, and checks the template.
 
 ## Feishu/Lark Integration
 
@@ -151,7 +121,7 @@ LARK_A2UI_LISTEN_CALLBACKS=0
 `LARK_A2UI_MATRIX_FILTER` is a regex for rerunning one case or a subset:
 
 ```bash
-LARK_A2UI_MATRIX_FILTER=deployment pnpm test:integration:lark
+LARK_A2UI_MATRIX_FILTER=picker_ pnpm test:integration:lark
 ```
 
 Cards are sent with plain `fetch`, and the helper requires `code: 0` because Lark
@@ -159,11 +129,10 @@ can report failures with HTTP 200. Set `LARK_BASE_URL=https://open.larksuite.com
 for international tenants. Only `LARK_A2UI_LISTEN_CALLBACKS=1` needs the Lark
 Node SDK. It is not a dependency; point `LARK_NODE_SDK_MODULE` at a local install.
 
-Useful fixture and callback options:
+Useful template and callback options:
 
 ```env
-LARK_A2UI_FIXTURE=form-submit
-LARK_A2UI_SURFACE_ID=request_form
+LARK_A2UI_TEMPLATE=approval_request
 LARK_A2UI_PRINT_CARD_JSON=1
 LARK_A2UI_LISTEN_CALLBACKS=1
 LARK_A2UI_CALLBACK_TIMEOUT_MS=180000
@@ -172,20 +141,6 @@ A2UI_INTEGRATION_ENV_FILE=.env.integration
 ```
 
 Network access to `open.feishu.cn` may need to run outside the sandbox.
-
-## Runtime Flow
-
-```text
-LLM or host emits A2UI v0.8 messages
-  -> SurfaceStore applies messages to a surface
-  -> renderSurface compiles the surface to Lark Card JSON
-  -> host app sends or updates the card
-  -> user interacts with the card
-  -> host app receives Lark card.action.trigger
-  -> extractLarkCallback produces NormalizedCallbackInput
-  -> normalizeCallback returns A2UI userAction
-  -> host app routes userAction to business logic or an LLM
-```
 
 ## Official Feishu/Lark Docs
 
@@ -210,18 +165,19 @@ These are observed against real Feishu/Lark APIs and must be respected until
 official docs or later tests prove otherwise:
 
 - A Lark Card JSON `form` element requires a non-empty `name`.
-- The attempted `time_picker` tag was rejected by the real card API as
-  unsupported.
+- The real card API rejected the tag `time_picker`. It accepts
+  `picker_time` and `picker_datetime`, including their initial values.
 - The real card API rejected `input_type: "number"` and `input_type: "email"`
   in the current form/input mapping with `invalid input type`. Keep the A2UI
-  `TextField.textFieldType` semantics, but render those two as Lark
+  `TextField.variant` semantics, but render those two as Lark
   `input_type: "text"` until official docs or later real tests prove a better
   mapping.
 - Official docs cap a Card JSON 2.0 card at 200 elements and components, five
   nested containers, and 30 KB per message request. `element_id` is optional but
   limited to 20 characters, so the renderer does not emit it.
 - Pickers submit values with a UTC offset, such as `2024-04-01 +0800`, while
-  `initial_date` accepts only `yyyy-MM-dd`.
+  `initial_date` accepts only `yyyy-MM-dd`, `initial_time` only `HH:mm`, and
+  `initial_datetime` only `yyyy-MM-dd HH:mm`.
 - Lark requires interactive component `name` values to be unique across the
   card. Do not render the same submit button both inside a `form` and again in
   an external action row.
@@ -234,11 +190,11 @@ official docs or later tests prove otherwise:
 
 Offline unit tests must remain deterministic and fast:
 
-- Validate every fixture.
+- Validate every shipped template.
 - Validate the generated Lark case matrix.
 - Assert at least 50 Lark matrix cases.
 - Assert every supported catalog component is covered.
-- Assert generated form submits can normalize into A2UI `userAction`.
+- Assert generated form submits can normalize into A2UI `action`.
 
 Real Lark integration tests must exercise the same matrix by sending real cards.
 If a matrix case fails against the Lark API, treat it as useful feedback about
@@ -246,12 +202,5 @@ the renderer mapping or catalog subset, not as noise to hide.
 
 ## Callback Boundary
 
-The renderer-owned callback boundary is:
-
-1. Renderer embeds a callback envelope in rendered button values.
-2. `extractLarkCallback` converts official `card.action.trigger` payloads or
-   SDK-unwrapped event objects into `NormalizedCallbackInput`.
-3. `normalizeCallback` returns A2UI v0.8 `userAction`.
-
-Do not pass raw Lark callbacks directly to the LLM. The LLM-facing object is the
-normalized A2UI `userAction`.
+Never pass raw Lark callbacks to an LLM. Pass the normalized A2UI `action`. See
+`docs/callbacks.md`.

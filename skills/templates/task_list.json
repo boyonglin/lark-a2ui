@@ -1,0 +1,57 @@
+{
+  "name": "task_list",
+  "description": "Show a list of tasks with their owner and due date, each with a button to mark it done.",
+  "parameters": {
+    "title": { "type": "string" },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "Returned when the task is marked done." },
+          "name": { "type": "string" },
+          "owner": { "type": "string" },
+          "due": { "type": "string" }
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Card",
+      "title": { "@path": "/title" },
+      "children": ["tasks"]
+    },
+    {
+      "id": "tasks",
+      "component": "Column",
+      "children": { "componentId": "task", "path": "/tasks" }
+    },
+    { "id": "task", "component": "Row", "children": ["task_text", "done"] },
+    {
+      "id": "task_text",
+      "component": "Text",
+      "text": {
+        "@call": "formatString",
+        "args": { "value": "${@index(offset: 1)}. **${name}**\n${owner} · ${due}" }
+      }
+    },
+    { "id": "done_label", "component": "Text", "text": "Done" },
+    {
+      "id": "done",
+      "component": "Button",
+      "child": "done_label",
+      "action": {
+        "event": { "name": "complete_task", "context": { "taskId": { "@path": "id" } } }
+      }
+    }
+  ],
+  "sampleData": {
+    "title": "This week",
+    "tasks": [
+      { "id": "T-1", "name": "Draft the agenda", "owner": "Alex", "due": "Mon" },
+      { "id": "T-2", "name": "Book the room", "owner": "Sam", "due": "Tue" }
+    ]
+  }
+}

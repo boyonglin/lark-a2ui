@@ -1,0 +1,105 @@
+{
+  "name": "leave_request",
+  "description": "讓員工填寫請假申請：假別、開始與結束時間、事由，送出給主管。",
+  "parameters": {
+    "employee": { "type": "string", "description": "申請人姓名。" },
+    "approver": { "type": "string", "description": "審核主管姓名。" },
+    "leaveTypes": {
+      "type": "array",
+      "description": "可以選擇的假別。",
+      "items": {
+        "type": "object",
+        "properties": { "label": { "type": "string" }, "value": { "type": "string" } }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Card",
+      "title": "請假申請",
+      "subtitle": {
+        "@call": "formatString",
+        "args": { "value": "申請人：${/employee}" }
+      },
+      "tone": "info",
+      "children": ["notice", "leave_form"]
+    },
+    { "id": "notice", "component": "Box", "tone": "neutral", "padding": 12, "children": ["hint"] },
+    {
+      "id": "hint",
+      "component": "Text",
+      "text": {
+        "@call": "formatString",
+        "args": { "value": "送出後由 **${/approver}** 審核。" }
+      }
+    },
+    {
+      "id": "leave_form",
+      "component": "Form",
+      "children": ["leave_type", "start", "end", "reason"],
+      "submit": "submit"
+    },
+    {
+      "id": "leave_type",
+      "component": "ChoicePicker",
+      "label": "假別",
+      "value": { "@path": "/form/leaveType" },
+      "options": { "@path": "/leaveTypes" },
+      "required": true
+    },
+    {
+      "id": "start",
+      "component": "DateTimeInput",
+      "label": "開始時間",
+      "value": { "@path": "/form/start" },
+      "enableTime": true,
+      "required": true
+    },
+    {
+      "id": "end",
+      "component": "DateTimeInput",
+      "label": "結束時間",
+      "value": { "@path": "/form/end" },
+      "enableTime": true,
+      "required": true
+    },
+    {
+      "id": "reason",
+      "component": "TextField",
+      "label": "事由",
+      "value": { "@path": "/form/reason" },
+      "variant": "longText",
+      "placeholder": "請簡單說明請假原因",
+      "maxLength": 300,
+      "required": true
+    },
+    { "id": "submit_label", "component": "Text", "text": "送出申請" },
+    {
+      "id": "submit",
+      "component": "Button",
+      "child": "submit_label",
+      "variant": "primary",
+      "action": {
+        "event": {
+          "name": "submit_leave_request",
+          "context": {
+            "leaveType": { "@path": "/form/leaveType" },
+            "start": { "@path": "/form/start" },
+            "end": { "@path": "/form/end" },
+            "reason": { "@path": "/form/reason" }
+          }
+        }
+      }
+    }
+  ],
+  "sampleData": {
+    "employee": "王小明",
+    "approver": "陳主管",
+    "leaveTypes": [
+      { "label": "特休", "value": "annual" },
+      { "label": "事假", "value": "personal" },
+      { "label": "病假", "value": "sick" }
+    ]
+  }
+}

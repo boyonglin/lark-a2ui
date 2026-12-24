@@ -1,0 +1,475 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a2ui:catalog:lark-card:v1_0",
+  "protocolVersion": "1.0",
+  "title": "Lark Card Catalog",
+  "description": "A2UI components that map to Feishu/Lark Card JSON 2.0.",
+  "catalogId": "urn:a2ui:catalog:lark-card:v1_0",
+  "components": {
+    "Card": {
+      "type": "object",
+      "description": "Card with a colored title bar. Can only be the root component.",
+      "allowedParents": [
+        "Surface"
+      ],
+      "properties": {
+        "component": {
+          "const": "Card"
+        },
+        "title": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Title bar text."
+        },
+        "subtitle": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Smaller text under the title."
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "neutral",
+            "info",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "description": "Meaning of the title bar color. Defaults to neutral."
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "description": "Child component ids, or {componentId, path} to repeat one component for each item of a list."
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "children"
+      ]
+    },
+    "Text": {
+      "type": "object",
+      "description": "Text with Markdown formatting. HTML tags are shown literally.",
+      "properties": {
+        "component": {
+          "const": "Text"
+        },
+        "text": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Text to display."
+        }
+      },
+      "required": [
+        "component",
+        "text"
+      ]
+    },
+    "Column": {
+      "type": "object",
+      "description": "Vertical layout.",
+      "properties": {
+        "component": {
+          "const": "Column"
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "description": "Child component ids, or {componentId, path} to repeat one component for each item of a list."
+        },
+        "gap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99,
+          "description": "Spacing between children in pixels."
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ]
+    },
+    "Row": {
+      "type": "object",
+      "description": "Horizontal layout. Children share the width equally.",
+      "properties": {
+        "component": {
+          "const": "Row"
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "description": "Child component ids, or {componentId, path} to repeat one component for each item of a list."
+        },
+        "gap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99,
+          "description": "Spacing between children in pixels."
+        },
+        "justify": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "description": "Horizontal alignment. Defaults to start."
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ]
+    },
+    "Box": {
+      "type": "object",
+      "description": "Vertical container with a background color and padding.",
+      "properties": {
+        "component": {
+          "const": "Box"
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "description": "Child component ids, or {componentId, path} to repeat one component for each item of a list."
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "neutral",
+            "info",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "description": "Meaning of the background color. No background if omitted."
+        },
+        "padding": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99,
+          "description": "Inner spacing in pixels."
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ]
+    },
+    "Divider": {
+      "type": "object",
+      "description": "Horizontal line.",
+      "properties": {
+        "component": {
+          "const": "Divider"
+        }
+      },
+      "required": [
+        "component"
+      ]
+    },
+    "Button": {
+      "type": "object",
+      "description": "Button that sends an event or opens a link. Inside a Form, only Form.submit may be a Button.",
+      "properties": {
+        "component": {
+          "const": "Button"
+        },
+        "child": {
+          "$ref": "common_types.json#/$defs/Child",
+          "description": "Id of the Text component used as the label."
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "default",
+            "primary",
+            "danger"
+          ],
+          "description": "Visual style. Defaults to default."
+        },
+        "action": {
+          "$ref": "common_types.json#/$defs/Action",
+          "description": "What happens on click."
+        }
+      },
+      "required": [
+        "component",
+        "child",
+        "action"
+      ]
+    },
+    "Form": {
+      "type": "object",
+      "description": "Groups input fields that are submitted together by one button.",
+      "properties": {
+        "component": {
+          "const": "Form"
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "description": "Child component ids, or {componentId, path} to repeat one component for each item of a list."
+        },
+        "submit": {
+          "$ref": "common_types.json#/$defs/Child",
+          "description": "Id of the submit Button. Do not list it in children."
+        }
+      },
+      "required": [
+        "component",
+        "children",
+        "submit"
+      ]
+    },
+    "TextField": {
+      "type": "object",
+      "description": "Text input. Must be inside a Form.",
+      "properties": {
+        "component": {
+          "const": "TextField"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Label shown to the user."
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Where the input is stored, such as {\"@path\": \"/form/reason\"}."
+        },
+        "placeholder": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Hint shown while the field is empty."
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "shortText",
+            "longText",
+            "number",
+            "email",
+            "obscured"
+          ],
+          "description": "Input type. Defaults to shortText."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether the user must fill in this field. Defaults to false."
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Maximum number of characters."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ]
+    },
+    "ChoicePicker": {
+      "type": "object",
+      "description": "Drop-down for one or more options. Must be inside a Form.",
+      "properties": {
+        "component": {
+          "const": "ChoicePicker"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Label shown to the user."
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Where the selected option values are stored. Always a list of strings."
+        },
+        "options": {
+          "description": "A list of {label, value}, or a binding to such a list.",
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "$ref": "common_types.json#/$defs/DynamicString"
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "label",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            }
+          ]
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "mutuallyExclusive",
+            "multipleSelection"
+          ],
+          "description": "One option or several. Defaults to mutuallyExclusive."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether the user must fill in this field. Defaults to false."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value",
+        "options"
+      ]
+    },
+    "DateTimeInput": {
+      "type": "object",
+      "description": "Date picker, time picker, or both. Must be inside a Form.",
+      "properties": {
+        "component": {
+          "const": "DateTimeInput"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Label shown to the user."
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Where the value is stored. Submitted values end with a UTC offset."
+        },
+        "enableDate": {
+          "type": "boolean",
+          "description": "Ask for a date. Defaults to true."
+        },
+        "enableTime": {
+          "type": "boolean",
+          "description": "Ask for a time. Defaults to false."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether the user must fill in this field. Defaults to false."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ]
+    }
+  },
+  "functions": {
+    "formatString": {
+      "type": "object",
+      "description": "Inserts data into text. Use ${/path} for a value and ${@index(offset: 1)} for the position in a repeated list. Write \\${ for a literal ${.",
+      "returnType": "string",
+      "allowedCallers": "rendererOnly",
+      "properties": {
+        "@call": {
+          "const": "formatString"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "openUrl": {
+      "type": "object",
+      "description": "Opens an https link. Only allowed as a Button action.",
+      "returnType": "void",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": true,
+      "properties": {
+        "@call": {
+          "const": "openUrl"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    }
+  },
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/Card"
+        },
+        {
+          "$ref": "#/components/Text"
+        },
+        {
+          "$ref": "#/components/Column"
+        },
+        {
+          "$ref": "#/components/Row"
+        },
+        {
+          "$ref": "#/components/Box"
+        },
+        {
+          "$ref": "#/components/Divider"
+        },
+        {
+          "$ref": "#/components/Button"
+        },
+        {
+          "$ref": "#/components/Form"
+        },
+        {
+          "$ref": "#/components/TextField"
+        },
+        {
+          "$ref": "#/components/ChoicePicker"
+        },
+        {
+          "$ref": "#/components/DateTimeInput"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "oneOf": [
+        {
+          "$ref": "#/functions/formatString"
+        },
+        {
+          "$ref": "#/functions/openUrl"
+        }
+      ]
+    }
+  }
+}
