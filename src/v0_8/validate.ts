@@ -1,12 +1,10 @@
-import { isRecord } from "./json.js";
+import { isRecord, isUnsafeKey } from "./json.js";
+import { MAX_DATA_DEPTH } from "./limits.js";
+import type { RenderLimits } from "./limits.js";
 import { renderSurface } from "./render.js";
 import { SurfaceStore, readComponentRef } from "./surface.js";
-import {
-  DYNAMIC_DATA_EXTENSION_ID,
-  LARK_CARD_CATALOG_ID,
-  LARK_CARD_LIVE_CATALOG_ID,
-} from "./types.js";
-import type { A2uiRuntimeMessage, A2uiServerMessage, SurfaceState } from "./types.js";
+import { LARK_CARD_CATALOG_ID } from "./types.js";
+import type { A2uiServerMessage, SurfaceState } from "./types.js";
 
 export const LARK_CARD_COMPONENT_TYPES = [
   "Text",
@@ -22,10 +20,6 @@ export const LARK_CARD_COMPONENT_TYPES = [
 ] as const;
 
 export type LarkCardComponentType = (typeof LARK_CARD_COMPONENT_TYPES)[number];
-
-const LARK_EXTENSION_COMPONENT_TYPES = ["Grid"] as const;
-type LarkExtensionComponentType = (typeof LARK_EXTENSION_COMPONENT_TYPES)[number];
-type LarkRenderableComponentType = LarkCardComponentType | LarkExtensionComponentType;
 
 export interface ValidationIssue {
   path: string;
@@ -43,15 +37,12 @@ export interface ValidationOptions {
   requireBeginRendering?: boolean;
   requireCatalogId?: boolean;
   treatRenderWarningsAsErrors?: boolean;
-  allowDynamicDataSources?: boolean;
+  /** Rendering budget overrides. Use the same values as `renderSurface`. */
+  limits?: Partial<RenderLimits>;
 }
 
-const RENDERABLE_COMPONENT_TYPE_SET = new Set<string>([
-  ...LARK_CARD_COMPONENT_TYPES,
-  ...LARK_EXTENSION_COMPONENT_TYPES,
-]);
+const COMPONENT_TYPE_SET = new Set<string>(LARK_CARD_COMPONENT_TYPES);
 const CORE_MESSAGE_KEYS = ["surfaceUpdate", "dataModelUpdate", "beginRendering", "deleteSurface"];
-const EXTENSION_MESSAGE_KEYS = ["dataSourceUpdate"];
 
 export function validateA2uiMessages(
   input: unknown,
@@ -60,7 +51,6 @@ export function validateA2uiMessages(
   const requireBeginRendering = options.requireBeginRendering ?? true;
   const requireCatalogId = options.requireCatalogId ?? true;
   const treatRenderWarningsAsErrors = options.treatRenderWarningsAsErrors ?? true;
-  const allowDynamicDataSources = options.allowDynamicDataSources ?? false;
   const issues: ValidationIssue[] = [];
 
   if (!Array.isArray(input)) {
@@ -82,7 +72,6 @@ export function validateA2uiMessages(
   for (const [index, message] of input.entries()) {
     validateMessage(message, index, issues, beginSurfaceIds, componentIdsBySurface, {
       requireCatalogId,
-      allowDynamicDataSources,
     });
   }
 
@@ -92,13 +81,24 @@ export function validateA2uiMessages(
 
   const renderedSurfaceIds: string[] = [];
   if (!hasErrors(issues)) {
+    const store = new SurfaceStore();
     try {
-      const store = new SurfaceStore();
-      store.applyMessages((input as A2uiRuntimeMessage[]).filter(isCoreServerMessage));
-      for (const surfaceId of beginSurfaceIds) {
+      store.applyMessages(input as A2uiServerMessage[]);
+    } catch (error) {
+      addError(issues, "$", readErrorMessage(error));
+    }
+    for (const surfaceId of hasErrors(issues) ? [] : beginSurfaceIds) {
+      try {
         const surface = store.getSurface(surfaceId);
+        const issueCount = issues.length;
         validateRenderedSurface(surface, issues);
-        const rendered = renderSurface(surface);
+        if (issues.length > issueCount) {
+          continue;
+        }
+        const rendered = renderSurface(
+          surface,
+          options.limits === undefined ? {} : { limits: options.limits },
+        );
         renderedSurfaceIds.push(rendered.surfaceId);
         for (const warning of rendered.warnings) {
           issues.push({
@@ -107,9 +107,9 @@ export function validateA2uiMessages(
             message: warning.message,
           });
         }
+      } catch (error) {
+        addError(issues, `$.surface(${surfaceId})`, readErrorMessage(error));
       }
-    } catch (error) {
-      addError(issues, "$", error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -123,7 +123,7 @@ export function validateA2uiMessages(
 export function assertValidA2uiMessages(
   input: unknown,
   options: ValidationOptions = {},
-): asserts input is A2uiRuntimeMessage[] {
+): asserts input is A2uiServerMessage[] {
   const result = validateA2uiMessages(input, options);
   if (!result.ok) {
     throw new Error(formatValidationIssues(result.issues));
@@ -142,7 +142,7 @@ function validateMessage(
   issues: ValidationIssue[],
   beginSurfaceIds: Set<string>,
   componentIdsBySurface: Map<string, Set<string>>,
-  options: { requireCatalogId: boolean; allowDynamicDataSources: boolean },
+  options: { requireCatalogId: boolean },
 ): void {
   const path = `$[${index}]`;
   if (!isRecord(message)) {
@@ -150,10 +150,7 @@ function validateMessage(
     return;
   }
 
-  const messageKeys = options.allowDynamicDataSources
-    ? [...CORE_MESSAGE_KEYS, ...EXTENSION_MESSAGE_KEYS]
-    : CORE_MESSAGE_KEYS;
-  const presentKeys = messageKeys.filter((key) => key in message);
+  const presentKeys = CORE_MESSAGE_KEYS.filter((key) => key in message);
   if (presentKeys.length !== 1) {
     addError(issues, path, "Message must contain exactly one A2UI v0.8 message key");
     return;
@@ -181,10 +178,6 @@ function validateMessage(
       beginSurfaceIds,
       options,
     );
-    return;
-  }
-  if (key === "dataSourceUpdate") {
-    validateDataSourceUpdate(message.dataSourceUpdate, `${path}.dataSourceUpdate`, issues);
     return;
   }
   validateDeleteSurface(message.deleteSurface, `${path}.deleteSurface`, issues);
@@ -259,41 +252,13 @@ function validateBeginRendering(
   if (options.requireCatalogId && readString(value.catalogId) == null) {
     addError(issues, `${path}.catalogId`, "catalogId is required for Lark card generation");
   }
-  if (
-    value.catalogId !== undefined &&
-    value.catalogId !== LARK_CARD_CATALOG_ID &&
-    value.catalogId !== LARK_CARD_LIVE_CATALOG_ID
-  ) {
+  if (value.catalogId !== undefined && value.catalogId !== LARK_CARD_CATALOG_ID) {
     addError(
       issues,
       `${path}.catalogId`,
-      `catalogId must be '${LARK_CARD_CATALOG_ID}' or '${LARK_CARD_LIVE_CATALOG_ID}' for this renderer`,
+      `catalogId must be '${LARK_CARD_CATALOG_ID}' for this renderer`,
     );
   }
-}
-
-function validateDataSourceUpdate(value: unknown, path: string, issues: ValidationIssue[]): void {
-  if (!isRecord(value)) {
-    addError(issues, path, "dataSourceUpdate must be an object");
-    return;
-  }
-  if (readString(value.surfaceId) == null) {
-    addError(issues, `${path}.surfaceId`, "surfaceId is required");
-  }
-  if (value.extensionId !== undefined && value.extensionId !== DYNAMIC_DATA_EXTENSION_ID) {
-    addError(
-      issues,
-      `${path}.extensionId`,
-      `extensionId must be '${DYNAMIC_DATA_EXTENSION_ID}' when provided`,
-    );
-  }
-  if (!Array.isArray(value.sources)) {
-    addError(issues, `${path}.sources`, "sources must be an array");
-    return;
-  }
-  value.sources.forEach((source, index) => {
-    validateDataSourceDeclaration(source, `${path}.sources[${index}]`, issues);
-  });
 }
 
 function validateDeleteSurface(value: unknown, path: string, issues: ValidationIssue[]): void {
@@ -335,7 +300,7 @@ function validateComponentNode(
     return;
   }
   const [type, props] = entries[0] as [string, unknown];
-  if (!RENDERABLE_COMPONENT_TYPE_SET.has(type)) {
+  if (!COMPONENT_TYPE_SET.has(type)) {
     addError(issues, `${path}.component.${type}`, `Unsupported component type '${type}'`);
     return;
   }
@@ -343,16 +308,11 @@ function validateComponentNode(
     addError(issues, `${path}.component.${type}`, "Component properties must be an object");
     return;
   }
-  validateComponentProps(
-    type as LarkRenderableComponentType,
-    props,
-    `${path}.component.${type}`,
-    issues,
-  );
+  validateComponentProps(type as LarkCardComponentType, props, `${path}.component.${type}`, issues);
 }
 
 function validateComponentProps(
-  type: LarkRenderableComponentType,
+  type: LarkCardComponentType,
   props: Record<string, unknown>,
   path: string,
   issues: ValidationIssue[],
@@ -402,6 +362,9 @@ function validateComponentProps(
       if (props.text !== undefined) {
         validateBoundString(props.text, `${path}.text`, issues);
       }
+      if (props.maxLength !== undefined) {
+        validatePositiveInteger(props.maxLength, `${path}.maxLength`, issues);
+      }
       return;
     case "MultipleChoice":
       if (readString(props.name) == null) {
@@ -413,6 +376,8 @@ function validateComponentProps(
       }
       if (!Array.isArray(props.options) || props.options.length === 0) {
         addError(issues, `${path}.options`, "MultipleChoice.options must be a non-empty array");
+      } else {
+        validateOptions(props.options, `${path}.options`, issues);
       }
       if (props.maxAllowedSelections !== undefined) {
         validatePositiveInteger(props.maxAllowedSelections, `${path}.maxAllowedSelections`, issues);
@@ -430,9 +395,6 @@ function validateComponentProps(
       }
       validateBoundString(props.value, `${path}.value`, issues);
       return;
-    case "Grid":
-      validateGridProps(props, path, issues);
-      return;
   }
 }
 
@@ -442,16 +404,6 @@ function validateRenderedSurface(surface: SurfaceState, issues: ValidationIssue[
     const component = readComponentRef(surface, node.id);
     if (component.type === "Column" || component.type === "Row" || component.type === "Box") {
       validateChildReferences(surface, component.props.children, node.id, issues);
-    }
-    if (component.type === "Grid") {
-      validateChildReferences(surface, component.props.children, node.id, issues);
-    }
-    if (component.type === "Grid" && surface.catalogId !== LARK_CARD_LIVE_CATALOG_ID) {
-      addError(
-        issues,
-        `$.surface(${surface.surfaceId}).component(${node.id})`,
-        `Grid requires catalogId '${LARK_CARD_LIVE_CATALOG_ID}'`,
-      );
     }
     if (component.type === "Form") {
       validateChildReferences(surface, component.props.children, node.id, issues);
@@ -484,30 +436,6 @@ function validateRenderedSurface(surface: SurfaceState, issues: ValidationIssue[
       }
       inputNames.add(name);
     }
-  }
-}
-
-function validateGridProps(
-  props: Record<string, unknown>,
-  path: string,
-  issues: ValidationIssue[],
-): void {
-  validatePositiveInteger(props.rows, `${path}.rows`, issues);
-  validatePositiveInteger(props.cols, `${path}.cols`, issues);
-  if (props.cellSize !== undefined) {
-    validatePositiveInteger(props.cellSize, `${path}.cellSize`, issues);
-  }
-  if (props.gap !== undefined) {
-    validateNonNegativeInteger(props.gap, `${path}.gap`, issues);
-  }
-  if (props.backgroundColor !== undefined && readString(props.backgroundColor) == null) {
-    addError(issues, `${path}.backgroundColor`, "Grid.backgroundColor must be a string");
-  }
-  if (props.children !== undefined) {
-    validateChildren(props.children, `${path}.children`, issues);
-  }
-  if (props.cellBackgrounds !== undefined && !isRecord(props.cellBackgrounds)) {
-    addError(issues, `${path}.cellBackgrounds`, "Grid.cellBackgrounds must be a bound value");
   }
 }
 
@@ -558,6 +486,26 @@ function assertReferencedType(
   }
 }
 
+function validateOptions(options: unknown[], path: string, issues: ValidationIssue[]): void {
+  const values = new Set<string>();
+  for (const [index, option] of options.entries()) {
+    const optionPath = `${path}[${index}]`;
+    if (!isRecord(option)) {
+      addError(issues, optionPath, "Option must be an object");
+      continue;
+    }
+    validateBoundString(option.label, `${optionPath}.label`, issues);
+    const value = readString(option.value);
+    if (value == null) {
+      addError(issues, `${optionPath}.value`, "Option value must be a non-empty string");
+    } else if (values.has(value)) {
+      addError(issues, `${optionPath}.value`, `Duplicate option value '${value}'`);
+    } else {
+      values.add(value);
+    }
+  }
+}
+
 function validateChildren(value: unknown, path: string, issues: ValidationIssue[]): void {
   if (!isRecord(value) || !Array.isArray(value.explicitList)) {
     addError(issues, path, "children.explicitList is required");
@@ -578,8 +526,20 @@ function validateAction(value: unknown, path: string, issues: ValidationIssue[])
   if (readString(value.name) == null) {
     addError(issues, `${path}.name`, "Button.action.name is required");
   }
-  if (value.context !== undefined && !Array.isArray(value.context)) {
+  if (value.context === undefined) {
+    return;
+  }
+  if (!Array.isArray(value.context)) {
     addError(issues, `${path}.context`, "Button.action.context must be an array when provided");
+    return;
+  }
+  for (const [index, entry] of value.context.entries()) {
+    const entryPath = `${path}.context[${index}]`;
+    if (!isRecord(entry) || !isRecord(entry.value)) {
+      addError(issues, entryPath, "Action context entry must have a key and a bound value");
+      continue;
+    }
+    validateKey(entry.key, `${entryPath}.key`, "Action context key", issues);
   }
 }
 
@@ -609,46 +569,6 @@ function validateOptionalStringEnum(
   }
 }
 
-function validateDataSourceDeclaration(
-  value: unknown,
-  path: string,
-  issues: ValidationIssue[],
-): void {
-  if (!isRecord(value)) {
-    addError(issues, path, "Data source declaration must be an object");
-    return;
-  }
-  if (readString(value.id) == null) {
-    addError(issues, `${path}.id`, "Data source id is required");
-  }
-  if (value.driver !== "bash") {
-    addError(issues, `${path}.driver`, "Only bash data source driver is supported");
-  }
-  if (!isRecord(value.trigger)) {
-    addError(issues, `${path}.trigger`, "Data source trigger is required");
-  } else {
-    if (value.trigger.type !== "interval") {
-      addError(issues, `${path}.trigger.type`, "Only interval trigger is supported");
-    }
-    validatePositiveInteger(value.trigger.everyMs, `${path}.trigger.everyMs`, issues);
-  }
-  if (!isRecord(value.program)) {
-    addError(issues, `${path}.program`, "Data source program is required");
-  } else if (readString(value.program.script) == null) {
-    addError(issues, `${path}.program.script`, "program.script is required");
-  }
-  if (!isRecord(value.output)) {
-    addError(issues, `${path}.output`, "Data source output is required");
-  } else {
-    if (value.output.format !== "json") {
-      addError(issues, `${path}.output.format`, "Only json output is supported");
-    }
-    if (readString(value.output.target) == null || !String(value.output.target).startsWith("/")) {
-      addError(issues, `${path}.output.target`, "output.target must be a JSON pointer");
-    }
-  }
-}
-
 function validatePositiveInteger(value: unknown, path: string, issues: ValidationIssue[]): void {
   if (!Number.isInteger(value) || (value as number) < 1) {
     addError(issues, path, "Value must be a positive integer");
@@ -661,18 +581,30 @@ function validateNonNegativeInteger(value: unknown, path: string, issues: Valida
   }
 }
 
-function isCoreServerMessage(message: A2uiRuntimeMessage): message is A2uiServerMessage {
-  return !("dataSourceUpdate" in message);
+function validateKey(value: unknown, path: string, label: string, issues: ValidationIssue[]): void {
+  const key = readString(value);
+  if (key == null) {
+    addError(issues, path, `${label} is required`);
+  } else if (isUnsafeKey(key)) {
+    addError(issues, path, `${label} '${key}' is not allowed`);
+  }
 }
 
-function validateDataEntry(value: unknown, path: string, issues: ValidationIssue[]): void {
+function validateDataEntry(
+  value: unknown,
+  path: string,
+  issues: ValidationIssue[],
+  depth = 1,
+): void {
+  if (depth > MAX_DATA_DEPTH) {
+    addError(issues, path, `Data entries must not nest deeper than ${MAX_DATA_DEPTH} levels`);
+    return;
+  }
   if (!isRecord(value)) {
     addError(issues, path, "Data entry must be an object");
     return;
   }
-  if (readString(value.key) == null) {
-    addError(issues, `${path}.key`, "Data entry key is required");
-  }
+  validateKey(value.key, `${path}.key`, "Data entry key", issues);
   const valueFields = ["valueString", "valueNumber", "valueBoolean", "valueMap"].filter(
     (field) => field in value,
   );
@@ -681,8 +613,10 @@ function validateDataEntry(value: unknown, path: string, issues: ValidationIssue
   }
   if (Array.isArray(value.valueMap)) {
     value.valueMap.forEach((entry, index) => {
-      validateDataEntry(entry, `${path}.valueMap[${index}]`, issues);
+      validateDataEntry(entry, `${path}.valueMap[${index}]`, issues, depth + 1);
     });
+  } else if ("valueMap" in value) {
+    addError(issues, `${path}.valueMap`, "valueMap must be an array");
   }
 }
 
@@ -705,6 +639,10 @@ function ensureComponentSet(map: Map<string, Set<string>>, surfaceId: string): S
 
 function readString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function readErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function addError(issues: ValidationIssue[], path: string, message: string): void {

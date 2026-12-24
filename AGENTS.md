@@ -32,9 +32,9 @@ Current target:
 - A2UI protocol: v0.8 stable.
 - Catalog id: `urn:a2ui:catalog:lark-card:v0_8`.
 - v0.9 work is intentionally out of scope for now.
-- Dynamic data sources and live pixel-grid rendering are custom experimental
-  extensions on top of v0.8. Do not describe them as official A2UI v0.8
-  behavior. See `docs/dynamic-data-sources.md`.
+- The former dynamic data source runtime, `Grid` component, and Lark publisher
+  were removed on purpose. Do not reintroduce code execution, timers, or
+  network I/O into this package.
 
 ## Important Local Rules
 
@@ -43,6 +43,10 @@ Current target:
 - Do not commit changes unless explicitly asked.
 - Do not invent Feishu/Lark raw callback payload shapes. Use official docs or
   capture real payloads with integration tests.
+- `src/` must stay free of runtime dependencies and Node.js APIs so it runs on
+  Cloudflare Workers. `tsconfig.build.json` enforces this by omitting Node types.
+- Treat A2UI messages and callbacks as untrusted input. Validate before mutating
+  surface state.
 - Do not print secrets. In particular, avoid SDK logs that include request
   config containing `app_secret`.
 - Keep probing scripts out of committed source. Use `.tmp/` or `test/integration`
@@ -56,11 +60,12 @@ Current target:
 - `src/v0_8/callback.ts`: Extracts Feishu/Lark `card.action.trigger`
   callbacks into normalized callback input and normalizes that into A2UI
   `userAction`.
+- `src/v0_8/form-values.ts`: Validates submitted form fields.
+- `src/v0_8/tree.ts`: Component tree traversal and structural checks.
+- `src/v0_8/limits.ts`: Rendering budget and its defaults.
 - `src/v0_8/validate.ts`: Renderer-specific semantic validator.
 - `catalogs/lark-card/v0_8/catalog.json`: Current supported A2UI catalog subset.
 - `docs/llm-authoring.md`: Instruction sheet for LLM JSON generation tests.
-- `docs/dynamic-data-sources.md`: Experimental channel-neutral datasource
-  extension design. It must stay separate from Lark-specific CardKit behavior.
 - `fixtures/`: Stable semantic fixtures.
 - `skills/`: Distributable agent skill for authoring and validating this A2UI
   subset. It must stay usable without the full source repository.
@@ -137,6 +142,7 @@ RUN_LARK_A2UI_INTEGRATION=1
 LARK_APP_ID=
 LARK_APP_SECRET=
 LARK_CHAT_ID=
+LARK_BASE_URL=https://open.feishu.cn
 LARK_A2UI_MATRIX_FILTER=
 LARK_A2UI_SEND_DELAY_MS=100
 LARK_A2UI_LISTEN_CALLBACKS=0
@@ -147,6 +153,11 @@ LARK_A2UI_LISTEN_CALLBACKS=0
 ```bash
 LARK_A2UI_MATRIX_FILTER=deployment pnpm test:integration:lark
 ```
+
+Cards are sent with plain `fetch`, and the helper requires `code: 0` because Lark
+can report failures with HTTP 200. Set `LARK_BASE_URL=https://open.larksuite.com`
+for international tenants. Only `LARK_A2UI_LISTEN_CALLBACKS=1` needs the Lark
+Node SDK. It is not a dependency; point `LARK_NODE_SDK_MODULE` at a local install.
 
 Useful fixture and callback options:
 
@@ -206,6 +217,11 @@ official docs or later tests prove otherwise:
   `TextField.textFieldType` semantics, but render those two as Lark
   `input_type: "text"` until official docs or later real tests prove a better
   mapping.
+- Official docs cap a Card JSON 2.0 card at 200 elements and components, five
+  nested containers, and 30 KB per message request. `element_id` is optional but
+  limited to 20 characters, so the renderer does not emit it.
+- Pickers submit values with a UTC offset, such as `2024-04-01 +0800`, while
+  `initial_date` accepts only `yyyy-MM-dd`.
 - Lark requires interactive component `name` values to be unique across the
   card. Do not render the same submit button both inside a `form` and again in
   an external action row.

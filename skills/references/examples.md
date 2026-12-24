@@ -73,8 +73,7 @@
 
 Use this pattern for a static GitHub dashboard or repository status board. The
 key layout rule is: use `Row` for equal-width columns, and put each colored
-panel in a `Box`. Do not use `Grid` for normal dashboard cards; `Grid` is
-fixed-width and is intended for pixel displays.
+panel in a `Box`.
 
 ```json
 [

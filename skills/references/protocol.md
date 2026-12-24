@@ -157,9 +157,7 @@ share the available width equally, so two children each occupy 50%.
 ### Box
 
 Use `Box` for dashboard panels, colored stat cards, and headers that need a
-full-width background behind child content. Prefer `Box` over `Grid` for normal
-dashboard cards; `Grid` has fixed pixel dimensions and is intended for pixel
-displays.
+full-width background behind child content.
 
 ```json
 {
@@ -288,6 +286,10 @@ date picker. Time-only semantics are not rendered as a native time picker yet.
 - Every form field `name` must be non-empty and unique within the card.
 - Do not render the same interactive component twice; the current channel
   rejects duplicate `name` values.
+- Never let a component contain itself. Only `Text` and `Divider` components may
+  be referenced more than once.
+- A card may contain at most 200 rendered elements, five nested containers, and
+  30 KB of JSON. Validation fails above these limits.
 - Prefer compact cards. A chat card is not a full app surface.
 - Do not use unsupported A2UI components from the broader standard catalog.
 

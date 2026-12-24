@@ -24,6 +24,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
+    "catalogs",
+    "schemas",
     "docs",
     "skills",
     "README.md",
@@ -37,10 +39,16 @@
     "./v0_8": {
       "types": "./dist/v0_8/index.d.ts",
       "import": "./dist/v0_8/index.js"
-    }
+    },
+    "./catalogs/lark-card/v0_8/catalog.json": "./catalogs/lark-card/v0_8/catalog.json",
+    "./schemas/*": "./schemas/*"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node scripts/sync-skill-runtime.js",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node scripts/sync-skill-runtime.js",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "hooks:install": "git config core.hooksPath .githooks",
@@ -53,22 +61,19 @@
     "test": "vitest run test/unit",
     "test:unit": "vitest run test/unit",
     "test:integration:llm": "vitest run test/integration/llm-generation.test.ts",
-    "test:integration:lark": "vitest run test/integration/lark.interactive.test.ts test/integration/lark-live-dynamic.test.ts",
+    "test:integration:lark": "vitest run test/integration/lark.interactive.test.ts",
     "precommit": "pnpm lint && pnpm format:check && pnpm test:unit && pnpm build",
     "check": "pnpm lint && pnpm format:check && pnpm build && pnpm test:unit"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.4.13",
-    "@types/node": "^25.5.0",
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^25.9.13",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.0"
+    "vitest": "^4.1.12"
   },
-  "peerDependencies": {
-    "@larksuiteoapi/node-sdk": "^1.60.0"
-  },
-  "peerDependenciesMeta": {
-    "@larksuiteoapi/node-sdk": {
-      "optional": true
+  "pnpm": {
+    "overrides": {
+      "vite": "^8.1.7"
     }
   }
 }

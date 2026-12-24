@@ -1,5 +1,19 @@
-export function dataEntriesToValue(entries) {
-    const pairs = entries.map((entry) => [entry.key, dataEntryToValue(entry)]);
+import { MAX_DATA_DEPTH } from "./limits.js";
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+/** Keys that could reach or replace an object's prototype. */
+export function isUnsafeKey(key) {
+    return UNSAFE_KEYS.has(key);
+}
+export function dataEntriesToValue(entries, depth = 1) {
+    if (depth > MAX_DATA_DEPTH) {
+        throw new Error(`Data entries must not nest deeper than ${MAX_DATA_DEPTH} levels`);
+    }
+    const pairs = entries.map((entry) => {
+        if (isUnsafeKey(entry.key)) {
+            throw new Error(`Unsafe data entry key '${entry.key}'`);
+        }
+        return [entry.key, dataEntryToValue(entry, depth)];
+    });
     if (pairs.length > 0 && pairs.every(([key]) => /^\d+$/.test(key))) {
         const sorted = [...pairs].sort(([a], [b]) => Number(a) - Number(b));
         const isDense = sorted.every(([key], index) => Number(key) === index);
@@ -9,7 +23,7 @@ export function dataEntriesToValue(entries) {
     }
     return Object.fromEntries(pairs);
 }
-export function dataEntryToValue(entry) {
+export function dataEntryToValue(entry, depth = 0) {
     if ("valueString" in entry) {
         return entry.valueString;
     }
@@ -20,10 +34,11 @@ export function dataEntryToValue(entry) {
         return entry.valueBoolean;
     }
     if (entry.valueMap != null) {
-        return dataEntriesToValue(entry.valueMap);
+        return dataEntriesToValue(entry.valueMap, depth + 1);
     }
     return null;
 }
+/** Reads own properties only. Unknown, inherited, and unsafe paths resolve to `undefined`. */
 export function getJsonPointer(root, pointer) {
     if (pointer === "" || pointer === "/") {
         return root;
@@ -32,29 +47,18 @@ export function getJsonPointer(root, pointer) {
         return undefined;
     }
     let current = root;
-    for (const part of pointer
-        .slice(1)
-        .split("/")
-        .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"))) {
-        if (current == null) {
+    for (const part of parsePointer(pointer)) {
+        if (isUnsafeKey(part)) {
             return undefined;
         }
-        if (Array.isArray(current)) {
-            const index = Number(part);
-            if (!Number.isInteger(index) || index < 0) {
-                return undefined;
-            }
-            current = current[index];
-            continue;
+        current = readOwn(current, part);
+        if (current === undefined) {
+            return undefined;
         }
-        if (typeof current === "object") {
-            current = current[part];
-            continue;
-        }
-        return undefined;
     }
     return current;
 }
+/** Returns an updated copy of `root`; the input is never mutated. */
 export function setJsonPointer(root, pointer, value) {
     if (pointer === "" || pointer === "/") {
         return value;
@@ -62,43 +66,29 @@ export function setJsonPointer(root, pointer, value) {
     if (!pointer.startsWith("/")) {
         throw new Error(`Invalid JSON pointer: ${pointer}`);
     }
-    const base = root != null && typeof root === "object" ? cloneJsonContainer(root) : Object.create(null);
-    const parts = pointer
-        .slice(1)
-        .split("/")
-        .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+    const parts = parsePointer(pointer);
+    const unsafe = parts.find(isUnsafeKey);
+    if (unsafe !== undefined) {
+        throw new Error(`Unsafe JSON pointer segment '${unsafe}' in '${pointer}'`);
+    }
+    if (parts.length > MAX_DATA_DEPTH) {
+        throw new Error(`JSON pointer must not be deeper than ${MAX_DATA_DEPTH} segments`);
+    }
+    const base = cloneContainer(root, parts[0]);
     let current = base;
-    for (let index = 0; index < parts.length - 1; index += 1) {
-        const part = parts[index];
-        if (part == null) {
-            continue;
-        }
-        const nextPart = parts[index + 1] ?? "";
-        const nextExisting = Array.isArray(current)
-            ? current[Number(part)]
-            : current[part];
-        const next = nextExisting != null && typeof nextExisting === "object"
-            ? cloneJsonContainer(nextExisting)
-            : /^\d+$/.test(nextPart)
-                ? []
-                : Object.create(null);
+    for (const [index, part] of parts.entries()) {
+        const next = index === parts.length - 1 ? value : cloneContainer(readOwn(current, part), parts[index + 1]);
         if (Array.isArray(current)) {
-            current[Number(part)] = next;
+            const arrayIndex = parseArrayIndex(part);
+            if (arrayIndex == null || arrayIndex > current.length) {
+                throw new Error(`Invalid array index '${part}' in JSON pointer '${pointer}'`);
+            }
+            current[arrayIndex] = next;
         }
         else {
             current[part] = next;
         }
         current = next;
-    }
-    const finalKey = parts.at(-1);
-    if (finalKey == null) {
-        return base;
-    }
-    if (Array.isArray(current)) {
-        current[Number(finalKey)] = value;
-    }
-    else {
-        current[finalKey] = value;
     }
     return base;
 }
@@ -132,14 +122,38 @@ export function resolveString(value, dataModel) {
     if (resolved == null) {
         return "";
     }
-    return String(resolved);
+    // String() would call a data-supplied toString, so objects are serialized instead.
+    if (Array.isArray(resolved) && resolved.every((entry) => typeof entry !== "object")) {
+        return resolved.join(",");
+    }
+    return typeof resolved === "object" ? JSON.stringify(resolved) : String(resolved);
 }
 export function isRecord(value) {
     return typeof value === "object" && value != null && !Array.isArray(value);
 }
-function cloneJsonContainer(value) {
+function parsePointer(pointer) {
+    return pointer
+        .slice(1)
+        .split("/")
+        .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+}
+function parseArrayIndex(part) {
+    return /^(?:0|[1-9]\d*)$/.test(part) ? Number(part) : null;
+}
+function readOwn(container, part) {
+    if (Array.isArray(container)) {
+        const index = parseArrayIndex(part);
+        return index == null ? undefined : container[index];
+    }
+    return isRecord(container) && Object.hasOwn(container, part) ? container[part] : undefined;
+}
+/** Copies a container, or creates one: an array only when it would start at index 0. */
+function cloneContainer(value, firstKey) {
     if (Array.isArray(value)) {
         return [...value];
     }
-    return { ...value };
+    if (isRecord(value)) {
+        return { ...value };
+    }
+    return firstKey === "0" ? [] : {};
 }

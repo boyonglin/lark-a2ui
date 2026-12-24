@@ -14,18 +14,9 @@ import {
   validateA2uiMessages,
 } from "../../src/v0_8/index.js";
 import type { A2uiServerMessage } from "../../src/v0_8/index.js";
+import { fetchTenantAccessToken, sendInteractiveCard } from "../support/lark-api.js";
+import type { LarkApiConfig } from "../support/lark-api.js";
 import { larkCaseMatrix, prepareLarkCase } from "../support/lark-case-matrix.js";
-
-interface LarkClient {
-  im: {
-    message: {
-      create(input: {
-        params: { receive_id_type: "chat_id" };
-        data: { receive_id: string; msg_type: "interactive"; content: string };
-      }): Promise<unknown>;
-    };
-  };
-}
 
 interface LarkSocket {
   start(input: { eventDispatcher: unknown }): void;
@@ -35,11 +26,14 @@ interface LarkSocket {
 }
 
 interface LarkModule {
-  Client: new (options: { appId: string; appSecret: string; loggerLevel?: unknown }) => LarkClient;
   EventDispatcher: new (
     options: Record<string, never>,
   ) => {
     register(handlers: Record<string, (data: unknown) => unknown>): unknown;
+  };
+  Domain: {
+    Feishu: unknown;
+    Lark: unknown;
   };
   LoggerLevel: {
     fatal: unknown;
@@ -48,6 +42,7 @@ interface LarkModule {
     appId: string;
     appSecret: string;
     autoReconnect: boolean;
+    domain: unknown;
     loggerLevel?: unknown;
   }) => LarkSocket;
 }
@@ -62,20 +57,20 @@ const matrixCases =
 const sendDelayMs = Number(process.env.LARK_A2UI_SEND_DELAY_MS ?? 100);
 const fixtureCallbackTimeoutMs = Number(process.env.LARK_A2UI_CALLBACK_TIMEOUT_MS ?? 180_000);
 
-let larkContextPromise: Promise<{
-  Lark: LarkModule;
-  client: LarkClient;
-  appId: string;
-  appSecret: string;
+interface LarkContext {
+  config: LarkApiConfig;
+  token: string;
   chatId: string;
-}> | null = null;
+}
+
+let larkContextPromise: Promise<LarkContext> | null = null;
 
 test.skipIf(!shouldRun)(
   "sends a fixture card to Feishu/Lark and optionally logs card callbacks",
   async () => {
     const listenCallbacks = process.env.LARK_A2UI_LISTEN_CALLBACKS === "1";
     const fixture = process.env.LARK_A2UI_FIXTURE ?? "confirm-button";
-    const { Lark, client, appId, appSecret, chatId } = await getLarkContext();
+    const { config, token, chatId } = await getLarkContext();
 
     const messages = readJson<A2uiServerMessage[]>(
       join(rootDir, "fixtures", fixture, "a2ui.messages.json"),
@@ -98,16 +93,15 @@ test.skipIf(!shouldRun)(
       console.log(JSON.stringify(rendered.card, null, 2));
     }
 
-    const response = await sendInteractiveCard(client, chatId, rendered.card);
-    console.log("sent lark a2ui fixture card", JSON.stringify(response, null, 2));
-    assert.ok(response);
+    const messageId = await sendInteractiveCard(config, token, chatId, rendered.card);
+    console.log("sent lark a2ui fixture card", messageId);
 
     if (!listenCallbacks) {
       return;
     }
 
     console.log("starting callback logger; interact with the card now");
-    const callback = await listenForOneCardCallback({ Lark, appId, appSecret });
+    const callback = await listenForOneCardCallback(config);
     console.log("captured raw card callback for fixture", fixture);
     console.log(JSON.stringify(callback, null, 2));
     const callbackInput = extractLarkCallback(callback);
@@ -132,7 +126,7 @@ describe.skipIf(!shouldRun)("Lark card render matrix", () => {
 
   for (const testCase of matrixCases) {
     test(`sends matrix case: ${testCase.id}`, async () => {
-      const { client, chatId } = await getLarkContext();
+      const { config, token, chatId } = await getLarkContext();
       const prepared = prepareLarkCase(testCase);
 
       assert.ok(
@@ -140,8 +134,7 @@ describe.skipIf(!shouldRun)("Lark card render matrix", () => {
         `${testCase.id} expected at least ${testCase.expectedMinimumBindings} callback bindings`,
       );
 
-      const response = await sendInteractiveCard(client, chatId, prepared.rendered.card);
-      assert.ok(response);
+      await sendInteractiveCard(config, token, chatId, prepared.rendered.card);
       if (sendDelayMs > 0) {
         await sleep(sendDelayMs);
       }
@@ -149,53 +142,34 @@ describe.skipIf(!shouldRun)("Lark card render matrix", () => {
   }
 });
 
-async function getLarkContext(): Promise<{
-  Lark: LarkModule;
-  client: LarkClient;
-  appId: string;
-  appSecret: string;
-  chatId: string;
-}> {
-  if (larkContextPromise != null) {
-    return larkContextPromise;
-  }
-  larkContextPromise = (async () => {
-    const appId = requireEnv("LARK_APP_ID");
-    const appSecret = requireEnv("LARK_APP_SECRET");
+function getLarkContext(): Promise<LarkContext> {
+  larkContextPromise ??= (async () => {
+    const config: LarkApiConfig = {
+      baseUrl: (process.env.LARK_BASE_URL || "https://open.feishu.cn").replace(/\/+$/, ""),
+      appId: requireEnv("LARK_APP_ID"),
+      appSecret: requireEnv("LARK_APP_SECRET"),
+    };
     const chatId = requireEnv("LARK_CHAT_ID");
-    const Lark = (await import(
-      process.env.LARK_NODE_SDK_MODULE ?? "@larksuiteoapi/node-sdk"
-    )) as unknown as LarkModule;
-    const client = new Lark.Client({
-      appId,
-      appSecret,
-      loggerLevel: Lark.LoggerLevel.fatal,
-    });
-    return { Lark, client, appId, appSecret, chatId };
+    return { config, token: await fetchTenantAccessToken(config), chatId };
   })();
   return larkContextPromise;
 }
 
-async function sendInteractiveCard(
-  client: LarkClient,
-  chatId: string,
-  card: Record<string, unknown>,
-): Promise<unknown> {
-  return await client.im.message.create({
-    params: { receive_id_type: "chat_id" },
-    data: {
-      receive_id: chatId,
-      msg_type: "interactive",
-      content: JSON.stringify(card),
-    },
-  });
+/**
+ * Callback capture needs Lark's long connection, which only the SDK provides.
+ * The SDK is not a dependency of this package; install it locally when needed.
+ */
+async function loadLarkSdk(): Promise<LarkModule> {
+  const specifier = process.env.LARK_NODE_SDK_MODULE || "@larksuiteoapi/node-sdk";
+  try {
+    return (await import(specifier)) as LarkModule;
+  } catch (cause) {
+    throw new Error(`LARK_A2UI_LISTEN_CALLBACKS=1 needs '${specifier}' to be installed`, { cause });
+  }
 }
 
-async function listenForOneCardCallback(input: {
-  Lark: LarkModule;
-  appId: string;
-  appSecret: string;
-}): Promise<unknown> {
+async function listenForOneCardCallback(config: LarkApiConfig): Promise<unknown> {
+  const Lark = await loadLarkSdk();
   const timeoutMs = fixtureCallbackTimeoutMs;
   return await new Promise<unknown>((resolve, reject) => {
     let socket: LarkSocket | undefined;
@@ -204,7 +178,7 @@ async function listenForOneCardCallback(input: {
       reject(new Error(`Timed out waiting for card.action.trigger after ${timeoutMs}ms`));
     }, timeoutMs);
 
-    const dispatcher = new input.Lark.EventDispatcher({}).register({
+    const dispatcher = new Lark.EventDispatcher({}).register({
       "card.action.trigger": (data: unknown) => {
         console.log("raw card.action.trigger payload");
         console.log(JSON.stringify(data, null, 2));
@@ -220,11 +194,12 @@ async function listenForOneCardCallback(input: {
       },
     });
 
-    socket = new input.Lark.WSClient({
-      appId: input.appId,
-      appSecret: input.appSecret,
+    socket = new Lark.WSClient({
+      appId: config.appId,
+      appSecret: config.appSecret,
       autoReconnect: false,
-      loggerLevel: input.Lark.LoggerLevel.fatal,
+      domain: config.baseUrl.includes("larksuite") ? Lark.Domain.Lark : Lark.Domain.Feishu,
+      loggerLevel: Lark.LoggerLevel.fatal,
     });
     patchWsClientForCardCallbacks(socket);
     socket.start({ eventDispatcher: dispatcher });

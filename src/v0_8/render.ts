@@ -1,5 +1,8 @@
-import { isRecord, resolveBoundValue, resolveString } from "./json.js";
+import { isRecord, resolveString } from "./json.js";
+import { assertWithinLimit, resolveLimits } from "./limits.js";
+import type { RenderLimits } from "./limits.js";
 import { readComponentRef } from "./surface.js";
+import { assertRenderableTree, collectReachable, isInputComponent, isMultiSelect } from "./tree.js";
 import { CALLBACK_ENVELOPE_VERSION } from "./types.js";
 import type {
   ButtonAction,
@@ -13,6 +16,7 @@ import type {
 
 interface RenderContext {
   surface: SurfaceState;
+  limits: RenderLimits;
   callbackBindings: CallbackBinding[];
   warnings: RenderWarning[];
   colorStyles: Map<string, string>;
@@ -22,61 +26,95 @@ interface RenderButtonOptions {
   actionType?: "form_submit";
 }
 
-const LARK_EMPTY_GRID_CELL_MIN_SIZE_PX = 16;
+export interface RenderOptions {
+  limits?: Partial<RenderLimits>;
+}
 
-export function renderSurface(surface: SurfaceState): RenderResult {
+export function renderSurface(surface: SurfaceState, options: RenderOptions = {}): RenderResult {
   if (surface.root == null) {
     throw new Error(`Surface '${surface.surfaceId}' has not received beginRendering`);
   }
 
+  const limits = resolveLimits(options.limits);
+  assertRenderableTree(surface, surface.root, limits);
+
   const context: RenderContext = {
     surface,
+    limits,
     callbackBindings: [],
     warnings: [],
     colorStyles: new Map(),
   };
-  const rootComponent = readComponentRef(surface, surface.root);
-  const isGridSurface = rootComponent.type === "Grid";
   const elements = renderNodeAsElements(context, surface.root);
   const summary = readStringStyle(surface.styles.summary) ?? summarizeElements(elements);
   const colorStyles = buildColorStyleConfig(context.colorStyles);
+
+  const card = {
+    schema: "2.0",
+    config: {
+      update_multi: true,
+      wide_screen_mode: false,
+      summary: {
+        content: summary,
+      },
+      ...(colorStyles == null
+        ? {}
+        : {
+            style: {
+              color: colorStyles,
+            },
+          }),
+    },
+    body: {
+      elements,
+    },
+  };
+  assertCardWithinLimits(card, limits);
 
   return {
     surfaceId: surface.surfaceId,
     callbackBindings: context.callbackBindings,
     warnings: context.warnings,
-    card: {
-      schema: "2.0",
-      config: {
-        update_multi: true,
-        wide_screen_mode: isGridSurface,
-        summary: {
-          content: summary,
-        },
-        ...(colorStyles == null
-          ? {}
-          : {
-              style: {
-                color: colorStyles,
-              },
-            }),
-      },
-      ...(isGridSurface
-        ? {
-            header: {
-              title: {
-                tag: "plain_text",
-                content: summary,
-              },
-              template: "green",
-            },
-          }
-        : {}),
-      body: {
-        elements,
-      },
-    },
+    card,
   };
+}
+
+function assertCardWithinLimits(card: Record<string, unknown>, limits: RenderLimits): void {
+  let elementCount = 0;
+  const visit = (value: unknown, containerDepth: number): void => {
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        visit(entry, containerDepth);
+      }
+      return;
+    }
+    if (!isRecord(value)) {
+      return;
+    }
+    let depth = containerDepth;
+    if (typeof value.tag === "string") {
+      elementCount += 1;
+      if (value.tag === "column_set" || value.tag === "form") {
+        depth += 1;
+      }
+    }
+    for (const entry of Object.values(value)) {
+      visit(entry, depth);
+    }
+    assertWithinLimit(limits, "maxContainerDepth", depth, "Card containers are nested too deeply");
+  };
+  visit(card.body, 0);
+  assertWithinLimit(limits, "maxCardElements", elementCount, `Card has ${elementCount} elements`);
+
+  // Lark receives the card as a JSON string inside the request JSON, so measure it escaped.
+  const bytes = new TextEncoder().encode(JSON.stringify(JSON.stringify(card))).length;
+  assertWithinLimit(limits, "maxCardBytes", bytes, `Card is ${bytes} bytes as message content`);
+}
+
+function resolveText(context: RenderContext, value: unknown): string {
+  const text = resolveString(value, context.surface.dataModel);
+  assertWithinLimit(context.limits, "maxTextLength", text.length, "Text value is too long");
+  return text;
 }
 
 function renderNodeAsElements(
@@ -88,11 +126,11 @@ function renderNodeAsElements(
     case "Text":
       return [renderText(context, component.props)];
     case "Column":
-      return renderColumn(context, component.id, component.props);
+      return renderColumn(context, component.props);
     case "Row":
       return renderRow(context, component.props);
     case "Box":
-      return renderBox(context, component.id, component.props);
+      return renderBox(context, component.props);
     case "Divider":
       return [{ tag: "hr" }];
     case "Button":
@@ -105,8 +143,6 @@ function renderNodeAsElements(
       return [renderMultipleChoice(context, component.props)];
     case "DateTimeInput":
       return [renderDateTimeInput(context, component.props)];
-    case "Grid":
-      return [renderGrid(context, component.id, component.props)];
     default:
       context.warnings.push({
         code: "UNSUPPORTED_COMPONENT",
@@ -122,79 +158,11 @@ function renderNodeAsElements(
   }
 }
 
-function renderGrid(
-  context: RenderContext,
-  componentId: string,
-  props: Record<string, unknown>,
-): Record<string, unknown> {
-  const rows = readPositiveInteger(props.rows, "Grid.rows", 1);
-  const cols = readPositiveInteger(props.cols, "Grid.cols", 1);
-  const requestedCellSize = readPositiveInteger(props.cellSize, "Grid.cellSize", 16);
-  const gap = readNonNegativeInteger(props.gap, "Grid.gap", 0);
-  const fallbackColor = readStringStyle(props.backgroundColor) ?? "#ffffff";
-  const cellBackgrounds = resolveGridCellBackgrounds(
-    props.cellBackgrounds,
-    context.surface.dataModel,
-  );
-  const children = readOptionalExplicitChildren(props.children);
-  const cellSize =
-    children.length === 0
-      ? Math.max(requestedCellSize, LARK_EMPTY_GRID_CELL_MIN_SIZE_PX)
-      : requestedCellSize;
-  const verticalPadding = `${Math.floor(cellSize / 2)}px 0px ${Math.floor(cellSize / 2)}px 0px`;
-
-  const rowElements = Array.from({ length: rows }, (_, rowIndex) => ({
-    tag: "column_set",
-    element_id: `${componentId}_row_${rowIndex}`,
-    flex_mode: "none",
-    horizontal_spacing: `${gap}px`,
-    horizontal_align: "left",
-    margin: rowIndex === 0 ? "0px" : `${gap}px 0px 0px 0px`,
-    background_style: "default",
-    columns: Array.from({ length: cols }, (_, colIndex) => {
-      const childId = children[rowIndex * cols + colIndex];
-      const color = readGridCellColor(cellBackgrounds, rowIndex, colIndex) ?? fallbackColor;
-      return {
-        tag: "column",
-        element_id: `${componentId}_px_${rowIndex}_${colIndex}`,
-        width: `${cellSize}px`,
-        vertical_align: "center",
-        vertical_spacing: "0px",
-        padding: verticalPadding,
-        background_style: registerColorStyle(context, color),
-        elements: childId == null ? [] : renderNodeAsElements(context, childId),
-      };
-    }),
-  }));
-
-  return {
-    tag: "column_set",
-    element_id: componentId,
-    flex_mode: "none",
-    horizontal_spacing: "0px",
-    horizontal_align: "left",
-    margin: "0px",
-    background_style: "default",
-    columns: [
-      {
-        tag: "column",
-        element_id: `${componentId}_wrapper`,
-        width: `${cols * cellSize + Math.max(0, cols - 1) * gap}px`,
-        vertical_align: "top",
-        vertical_spacing: "0px",
-        padding: "0px",
-        background_style: "default",
-        elements: rowElements,
-      },
-    ],
-  };
-}
-
 function renderText(
   context: RenderContext,
   props: Record<string, unknown>,
 ): Record<string, unknown> {
-  const content = resolveString(props.text, context.surface.dataModel);
+  const content = resolveText(context, props.text);
   return {
     tag: "markdown",
     content,
@@ -203,7 +171,6 @@ function renderText(
 
 function renderColumn(
   context: RenderContext,
-  componentId: string,
   props: Record<string, unknown>,
 ): Record<string, unknown>[] {
   const childIds = readExplicitChildren(props.children);
@@ -214,7 +181,6 @@ function renderColumn(
   return [
     {
       tag: "column_set",
-      element_id: componentId,
       flex_mode: "none",
       horizontal_spacing: "0px",
       horizontal_align: "left",
@@ -223,7 +189,6 @@ function renderColumn(
       columns: [
         {
           tag: "column",
-          element_id: `${componentId}_column`,
           width: "weighted",
           weight: 1,
           vertical_align: "top",
@@ -264,7 +229,6 @@ function renderRow(
 
 function renderBox(
   context: RenderContext,
-  componentId: string,
   props: Record<string, unknown>,
 ): Record<string, unknown>[] {
   const childIds = readExplicitChildren(props.children);
@@ -276,7 +240,6 @@ function renderBox(
   return [
     {
       tag: "column_set",
-      element_id: componentId,
       flex_mode: "none",
       horizontal_spacing: "0px",
       horizontal_align: "left",
@@ -285,7 +248,6 @@ function renderBox(
       columns: [
         {
           tag: "column",
-          element_id: `${componentId}_box`,
           width: "weighted",
           weight: 1,
           vertical_align: "top",
@@ -301,38 +263,12 @@ function renderBox(
 }
 
 function containsLarkFormElement(context: RenderContext, componentIds: string[]): boolean {
-  return componentIds.some((componentId) => containsLarkFormElementNode(context, componentId));
-}
-
-function containsLarkFormElementNode(
-  context: RenderContext,
-  componentId: string,
-  seen = new Set<string>(),
-): boolean {
-  if (seen.has(componentId)) {
-    return false;
+  for (const component of collectReachable(context.surface, componentIds).values()) {
+    if (component.type === "Form" || isInputComponent(component.type)) {
+      return true;
+    }
   }
-  seen.add(componentId);
-  const component = readComponentRef(context.surface, componentId);
-  if (
-    component.type === "Form" ||
-    component.type === "TextField" ||
-    component.type === "MultipleChoice" ||
-    component.type === "DateTimeInput"
-  ) {
-    return true;
-  }
-  if (
-    component.type !== "Column" &&
-    component.type !== "Row" &&
-    component.type !== "Box" &&
-    component.type !== "Grid"
-  ) {
-    return false;
-  }
-  return readOptionalExplicitChildren(component.props.children).some((childId) =>
-    containsLarkFormElementNode(context, childId, seen),
-  );
+  return false;
 }
 
 function renderForm(
@@ -382,14 +318,14 @@ function renderTextField(
     name: readRequiredString(props.name, "TextField.name"),
     label: {
       tag: "plain_text",
-      content: resolveString(props.label, context.surface.dataModel),
+      content: resolveText(context, props.label),
     },
     placeholder: {
       tag: "plain_text",
-      content: resolveString(props.placeholder, context.surface.dataModel),
+      content: resolveText(context, props.placeholder),
     },
     input_type: mapTextFieldType(props.textFieldType),
-    default_value: resolveString(props.text, context.surface.dataModel),
+    default_value: resolveText(context, props.text),
     required: props.required === true,
     ...(typeof props.maxLength === "number" ? { max_length: props.maxLength } : {}),
   };
@@ -400,34 +336,29 @@ function renderMultipleChoice(
   props: Record<string, unknown>,
 ): Record<string, unknown> {
   const options = Array.isArray(props.options) ? props.options : [];
-  const multiSelect = shouldRenderMultipleChoiceAsMultiSelect(props);
+  assertWithinLimit(
+    context.limits,
+    "maxOptions",
+    options.length,
+    "MultipleChoice has too many options",
+  );
+  const multiSelect = isMultiSelect(props);
   return {
     tag: multiSelect ? "multi_select_static" : "select_static",
     name: readRequiredString(props.name, "MultipleChoice.name"),
     placeholder: {
       tag: "plain_text",
-      content: resolveString(props.label, context.surface.dataModel),
+      content: resolveText(context, props.label),
     },
     options: options.filter(isRecord).map((option) => ({
       text: {
         tag: "plain_text",
-        content: resolveString(option.label, context.surface.dataModel),
+        content: resolveText(context, option.label),
       },
       value: readRequiredString(option.value, "MultipleChoice.options[].value"),
     })),
     required: props.required === true,
   };
-}
-
-function shouldRenderMultipleChoiceAsMultiSelect(props: Record<string, unknown>): boolean {
-  const variant = readStringStyle(props.variant);
-  if (variant === "checkbox" || variant === "chips") {
-    return true;
-  }
-  if (variant === "radio" || variant === "select") {
-    return false;
-  }
-  return typeof props.maxAllowedSelections === "number" && props.maxAllowedSelections > 1;
 }
 
 function renderDateTimeInput(
@@ -439,11 +370,16 @@ function renderDateTimeInput(
     name: readRequiredString(props.name, "DateTimeInput.name"),
     placeholder: {
       tag: "plain_text",
-      content: resolveString(props.label, context.surface.dataModel),
+      content: resolveText(context, props.label),
     },
-    initial_date: resolveString(props.value, context.surface.dataModel),
+    initial_date: readDatePart(resolveText(context, props.value)),
     required: props.required === true,
   };
+}
+
+/** Lark accepts only `yyyy-MM-dd` here, but submits values such as `2024-04-01 +0800`. */
+function readDatePart(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0] ?? "";
 }
 
 function renderButton(
@@ -488,7 +424,7 @@ function renderButtonLabel(context: RenderContext, childId: string): string {
     });
     return childId;
   }
-  return resolveString(child.props.text, context.surface.dataModel);
+  return resolveText(context, child.props.text);
 }
 
 function renderChildren(context: RenderContext, childIds: string[]): Record<string, unknown>[] {
@@ -504,13 +440,6 @@ function readExplicitChildren(value: unknown): string[] {
     throw new Error("Only children.explicitList is supported in the first renderer version");
   }
   return childList.explicitList;
-}
-
-function readOptionalExplicitChildren(value: unknown): string[] {
-  if (value === undefined) {
-    return [];
-  }
-  return readExplicitChildren(value);
 }
 
 function readButtonAction(value: unknown): ButtonAction {
@@ -537,16 +466,6 @@ function readStringStyle(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function readPositiveInteger(value: unknown, field: string, fallback: number): number {
-  if (value === undefined) {
-    return fallback;
-  }
-  if (Number.isInteger(value) && (value as number) > 0) {
-    return value as number;
-  }
-  throw new Error(`${field} must be a positive integer`);
-}
-
 function readNonNegativeInteger(value: unknown, field: string, fallback: number): number {
   if (value === undefined) {
     return fallback;
@@ -555,29 +474,6 @@ function readNonNegativeInteger(value: unknown, field: string, fallback: number)
     return value as number;
   }
   throw new Error(`${field} must be a non-negative integer`);
-}
-
-function resolveGridCellBackgrounds(value: unknown, dataModel: unknown): unknown {
-  if (value === undefined) {
-    return undefined;
-  }
-  const resolved = resolveBoundValue(value, dataModel);
-  if (resolved !== undefined) {
-    return resolved;
-  }
-  return value;
-}
-
-function readGridCellColor(cells: unknown, rowIndex: number, colIndex: number): string | null {
-  if (!Array.isArray(cells)) {
-    return null;
-  }
-  const row = cells[rowIndex];
-  if (!Array.isArray(row)) {
-    return null;
-  }
-  const cell = row[colIndex];
-  return typeof cell === "string" && cell.length > 0 ? cell : null;
 }
 
 function registerColorStyle(context: RenderContext, color: string): string {
