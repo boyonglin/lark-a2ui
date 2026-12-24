@@ -1,7 +1,7 @@
 {
   "name": "lark-a2ui-renderer",
-  "version": "0.1.2",
-  "description": "Render a constrained A2UI v0.8 subset into Feishu/Lark interactive card JSON.",
+  "version": "0.2.0",
+  "description": "Render a constrained A2UI v1.0 subset into Feishu/Lark interactive card JSON.",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.15.0",
@@ -36,11 +36,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./v0_8": {
-      "types": "./dist/v0_8/index.d.ts",
-      "import": "./dist/v0_8/index.js"
+    "./v1_0": {
+      "types": "./dist/v1_0/index.d.ts",
+      "import": "./dist/v1_0/index.js"
     },
-    "./catalogs/lark-card/v0_8/catalog.json": "./catalogs/lark-card/v0_8/catalog.json",
+    "./catalogs/lark-card/v1_0/catalog.json": "./catalogs/lark-card/v1_0/catalog.json",
     "./schemas/*": "./schemas/*"
   },
   "sideEffects": false,
@@ -48,15 +48,15 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node scripts/sync-skill-runtime.js",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node scripts/build-catalog.js && node scripts/sync-skill-runtime.js",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "hooks:install": "git config core.hooksPath .githooks",
     "lint": "biome lint .",
     "prepare": "git config core.hooksPath .githooks || true",
-    "skills:check-runtime": "git diff --exit-code -- skills/runtime && test -z \"$(git ls-files --others --exclude-standard skills/runtime)\"",
+    "skills:check-runtime": "git diff --exit-code -- skills/runtime catalogs && test -z \"$(git ls-files --others --exclude-standard skills/runtime)\"",
     "skills:sync-runtime": "node scripts/sync-skill-runtime.js",
-    "validate:a2ui": "node skills/scripts/validate-a2ui.js",
+    "a2ui": "node skills/scripts/a2ui.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run test/unit",
     "test:unit": "vitest run test/unit",

@@ -1,97 +1,52 @@
 # Architecture
 
-This renderer is a server-side A2UI v0.8 renderer for Feishu/Lark interactive
-cards. It is different from the React/Lit renderers because there is no browser
-runtime that can keep local widget state and repaint synchronously. The library
-compiles A2UI state into card JSON, and the host application decides when to send
-or update the card.
+The library compiles A2UI v1.0 surfaces into Feishu/Lark Card JSON 2.0 on the
+server. Lark cards have no client runtime, so input values arrive only when a
+form is submitted, and every change means rendering the card again.
 
-The stable protocol baseline is A2UI v0.8.
-
-## A2UI v0.8 Message Model
-
-The library consumes the stable v0.8 server-to-client message types:
-
-- `surfaceUpdate`: add or replace component definitions for a surface.
-- `dataModelUpdate`: update values used by `path` bindings.
-- `beginRendering`: select the root component and catalog for rendering.
-- `deleteSurface`: remove a surface from renderer state.
-
-v0.8 components use the nested shape:
-
-```json
-{
-  "id": "title",
-  "component": {
-    "Text": {
-      "text": {
-        "literalString": "Hello"
-      }
-    }
-  }
-}
+```text
+person's request
+  -> an agent writes a CardTemplate        (skills/)
+  -> validateTemplate                      saved by the host
+  -> instantiateTemplate(template, data)   createSurface message
+  -> SurfaceStore.applyMessages
+  -> renderSurface                         card JSON, sent by the host
+  -> extractLarkCallback, normalizeCallback
+  -> A2UI action event                     handled by the host
 ```
 
-This is intentionally not the v0.9 shape (`"component": "Text"`).
+## Modules
 
-## Library Modules
+| Module | Responsibility |
+| --- | --- |
+| `catalog` | Component definitions. Drives validation and generates `catalog.json`. |
+| `template` | Reusable card designs: validation and filling with data. |
+| `validate` | Message structure, then a trial render of every surface. |
+| `surface` | Applies messages to surface state. |
+| `expression` | Bindings, `formatString`, and `@index`. |
+| `tree` | Expands components and lists; checks placement and cycles. |
+| `render` | Lark card output. |
+| `form-values` | Checks submitted fields against their components. |
+| `callback` | Lark callback to A2UI `action`. |
+| `limits` | Rendering budget. |
 
-The package follows the official React renderer's versioned layout. Protocol
-specific code lives under `src/v0_8`; the root `src/index.ts` only re-exports the
-current default version for compatibility. A future v0.9 implementation should
-be added as `src/v0_9` with its own entry point rather than sharing v0.8 files.
-
-Inside each protocol version, the package should split into pure modules:
-
-- `catalog`: exports the v0.8 catalog id and JSON schema.
-- `surface`: applies A2UI v0.8 messages and stores surface state.
-- `render`: compiles a surface into Feishu/Lark Card JSON.
-- `callback`: parses Feishu/Lark callbacks into A2UI `userAction` events.
-- `form-values`: validates submitted fields against their components.
-- `tree`: component traversal and structural checks.
-- `limits`: the rendering budget.
-
-Transport adapters can live outside the core package. A host app may use the
-official Lark SDK, a webhook framework, or any other delivery mechanism.
-
-## Render Pipeline
-
-1. Validate the incoming A2UI message against v0.8 plus this catalog.
-2. Apply the message to the in-memory surface store.
-3. Resolve `beginRendering.root` into a component tree by id.
-4. Resolve `literal*` values and `path` bindings against the data model.
-5. Compile each supported component into Card JSON 2.0 nodes.
-6. Return a render result:
-
-```ts
-interface RenderResult {
-  surfaceId: string;
-  card: Record<string, unknown>;
-  callbacks: CallbackBinding[];
-  warnings: RenderWarning[];
-}
-```
-
-The library should return data, not perform network I/O.
+Nothing here performs network I/O, runs timers, or evaluates code from messages.
 
 ## Host Responsibilities
 
-The host application is responsible for:
+- Store templates and decide who may create or change them.
+- Store each sent card's surface, so callbacks can be resolved later.
+- Send and update messages through the Lark API.
+- Verify Lark signatures, reject replays, and authorize the operator.
+- Act on `action` events.
 
-- Persisting the mapping from application session to A2UI `surfaceId`.
-- Persisting the mapping from Lark `message_id` or `card_id` to `surfaceId`.
-- Calling Lark APIs to create or update interactive messages.
-- Verifying Lark event signatures and rejecting replayed callbacks.
-- Enforcing application-specific authorization.
-- Routing normalized `userAction` events to deterministic handlers or to an LLM.
-- Refreshing live data by sending `dataModelUpdate` and re-rendering.
+## Protocol Coverage
 
-## First Implementation Target
+Supported: `createSurface`, `updateComponents`, `updateDataModel`,
+`deleteSurface`, bindings, lists, `formatString` with paths and `@index`, event
+actions, and `openUrl`.
 
-The first runnable experiment should support:
-
-- Text-only status cards.
-- Confirm/cancel button cards.
-- Form cards with text input and choice input.
-
-Everything else should be additive after this closed loop works.
+Not supported, and rejected by validation: `callRendererFunction`,
+`agentFunctionResponse`, `sendDataModel`, `@checks`, `@accessibility`,
+`@metadata`, per-component `@catalogId`, and function calls inside
+`formatString` other than `@index`. `catalogId` is required.

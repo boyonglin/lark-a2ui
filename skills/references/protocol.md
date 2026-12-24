@@ -1,319 +1,145 @@
-# A2UI v0.8 Static Protocol Reference
+# Writing Templates
 
-This reference defines the static A2UI subset accepted by the current renderer.
-
-## Output Shape
-
-Produce a JSON array of A2UI server messages:
-
-```json
-[
-  { "dataModelUpdate": { "...": "..." } },
-  { "surfaceUpdate": { "...": "..." } },
-  { "beginRendering": { "...": "..." } }
-]
-```
-
-Do not produce raw channel card JSON. The renderer owns that conversion.
-
-## Messages
-
-`dataModelUpdate` writes data referenced by bindings:
+## Template
 
 ```json
 {
-  "dataModelUpdate": {
-    "surfaceId": "request_form",
-    "path": "/",
-    "contents": [
-      {
-        "key": "form",
-        "valueMap": [{ "key": "reason", "valueString": "" }]
-      }
-    ]
-  }
+  "name": "leave_request",
+  "description": "Ask a manager to approve time off.",
+  "parameters": {
+    "employee": { "type": "string" },
+    "days": { "type": "number", "description": "Working days." },
+    "note": { "type": "string", "required": false }
+  },
+  "components": [],
+  "sampleData": { "employee": "Alex", "days": 2, "note": "Family trip" }
 }
 ```
 
-`surfaceUpdate` defines components:
-
-```json
-{
-  "surfaceUpdate": {
-    "surfaceId": "request_form",
-    "components": [
-      {
-        "id": "root",
-        "component": {
-          "Column": {
-            "children": { "explicitList": ["title"] }
-          }
-        }
-      }
-    ]
-  }
-}
-```
-
-`beginRendering` selects the root component:
-
-```json
-{
-  "beginRendering": {
-    "surfaceId": "request_form",
-    "catalogId": "urn:a2ui:catalog:lark-card:v0_8",
-    "root": "root"
-  }
-}
-```
-
-Use the exact v0.8 field name `root`. Do not use `rootComponentId`, `rootId`,
-or the v0.9 component shape.
-
-## Bound Values
-
-Use one of these shapes wherever text or action context values are bound:
-
-```json
-{ "path": "/form/reason" }
-{ "literalString": "Submit" }
-{ "literalNumber": 1 }
-{ "literalBoolean": true }
-{ "literalArray": ["high"] }
-```
+- `name`: letters, digits, and underscores.
+- `description`: when to use the template. People and agents search by it.
+- `parameters`: `type` is `string`, `number`, `boolean`, `array`, or `object`.
+  Arrays need `items`; objects need `properties`. Parameters are required unless
+  `"required": false`.
+- `sampleData`: must match the parameters and fill every binding. Give each list
+  at least one item, so that its components are tested.
 
 ## Components
 
-All component nodes have:
+`components` is a flat list. Each entry has an `id`, a `component` type, and its
+properties. Containers refer to children by id. One component must have the id
+`root`.
+
+```json
+[
+  { "id": "root", "component": "Card", "title": "Time off", "children": ["body"] },
+  { "id": "body", "component": "Text", "text": "**Two days** requested." }
+]
+```
+
+| Component | Properties (`*` required) |
+| --- | --- |
+| `Card` | `title*`, `subtitle`, `tone`, `children*`. Root only. |
+| `Text` | `text*`. Markdown works; HTML is shown literally. |
+| `Column` | `children*`, `gap` |
+| `Row` | `children*`, `gap`, `justify` |
+| `Box` | `children*`, `backgroundColor`, `padding` |
+| `Divider` | |
+| `Button` | `child*` (id of a `Text`), `action*`, `variant` |
+| `Form` | `children*`, `submit*` (id of a `Button`) |
+| `TextField` | `label*`, `value*`, `variant`, `placeholder`, `required`, `maxLength` |
+| `ChoicePicker` | `label*`, `value*`, `options*`, `variant`, `required` |
+| `DateTimeInput` | `label*`, `value*`, `enableDate`, `enableTime`, `required` |
+
+## Data
+
+Any text property accepts one of:
+
+- Fixed text: `"Hello"`
+- A parameter: `{ "@path": "/employee" }`
+- Mixed text:
+  `{ "@call": "formatString", "args": { "value": "${/employee} asks for ${/days} days" } }`
+
+Paths that start with `/` begin at the template's data. `${...}` accepts a path
+or `@index(offset: 1)` only; it cannot calculate or format dates. Pass values
+that are ready to show.
+
+## Lists
+
+To repeat a component for each item, give `children` a component id and a list
+path. Inside it, paths without a leading `/` read the current item.
+
+```json
+[
+  { "id": "root", "component": "Column", "children": { "componentId": "item", "path": "/items" } },
+  {
+    "id": "item",
+    "component": "Text",
+    "text": { "@call": "formatString", "args": { "value": "${@index(offset: 1)}. ${name}" } }
+  }
+]
+```
+
+## Buttons
+
+A button sends an event to the host:
 
 ```json
 {
-  "id": "component_id",
-  "component": {
-    "ComponentType": {}
+  "id": "approve",
+  "component": "Button",
+  "child": "approve_label",
+  "variant": "primary",
+  "action": {
+    "event": { "name": "approve", "context": { "requestId": { "@path": "/requestId" } } }
   }
 }
 ```
 
-Supported component types:
+Put everything the host needs into `context`, including the id of the record.
+Use a clear verb as the event name.
 
-- `Text`
-- `Column`
-- `Row`
-- `Box`
-- `Divider`
-- `Button`
-- `Form`
-- `TextField`
-- `MultipleChoice`
-- `DateTimeInput`
+A button can open an https link instead:
+`"action": { "functionCall": { "@call": "openUrl", "args": { "url": { "@path": "/url" } } } }`
 
-### Text
+## Forms
+
+Inputs only work inside a `Form`. Each input stores its answer at its `value`
+path. The submit button must list every one of those paths in `context`, or the
+answers are not sent. Buttons outside the form cannot read them.
 
 ```json
-{
-  "Text": {
-    "text": { "literalString": "Review request" },
-    "usageHint": "body"
-  }
-}
-```
-
-`usageHint` is optional. Rendering may treat it as advisory.
-
-### Column
-
-```json
-{
-  "Column": {
-    "children": { "explicitList": ["title", "form"] },
-    "gap": 8
-  }
-}
-```
-
-Only `children.explicitList` is supported. `gap` is optional and sets vertical
-spacing in pixels between child elements. Without `gap`, `Column` keeps the
-older flat rendering behavior. If a `Column` contains a `Form` or form input
-components, the Lark renderer keeps the older flat rendering behavior and may
-ignore `gap`, because Lark rejects forms nested inside layout columns.
-
-### Row
-
-```json
-{
-  "Row": {
-    "children": { "explicitList": ["cancel_button", "confirm_button"] },
-    "distribution": "end",
-    "gap": 12
-  }
-}
-```
-
-`distribution` may be `start`, `center`, or `end`. `gap` is optional and sets
-horizontal spacing in pixels between weighted child columns. `Row` children
-share the available width equally, so two children each occupy 50%.
-
-### Box
-
-Use `Box` for dashboard panels, colored stat cards, and headers that need a
-full-width background behind child content.
-
-```json
-{
-  "Box": {
-    "children": { "explicitList": ["title", "count", "meta"] },
-    "backgroundColor": "#EAF2FF",
-    "padding": 16,
-    "borderRadius": 12
-  }
-}
-```
-
-`backgroundColor` and `padding` are rendered in Lark. `borderRadius` is accepted
-as an advisory layout hint, but Lark may ignore it. Do not wrap `Form`,
-`TextField`, `MultipleChoice`, or `DateTimeInput` in a `Box`; Lark form controls
-need the flat form layout used by the form examples.
-
-### Divider
-
-```json
-{ "Divider": { "axis": "horizontal" } }
-```
-
-### Button
-
-```json
-{
-  "Button": {
-    "child": "submit_label",
-    "primary": true,
+[
+  { "id": "root", "component": "Form", "children": ["reason"], "submit": "send" },
+  {
+    "id": "reason",
+    "component": "TextField",
+    "label": "Reason",
+    "value": { "@path": "/form/reason" },
+    "required": true
+  },
+  { "id": "send_label", "component": "Text", "text": "Send" },
+  {
+    "id": "send",
+    "component": "Button",
+    "child": "send_label",
     "action": {
-      "name": "submit_form",
-      "context": [
-        { "key": "source", "value": { "literalString": "request_form" } }
-      ]
+      "event": { "name": "send_reason", "context": { "reason": { "@path": "/form/reason" } } }
     }
   }
-}
+]
 ```
 
-`child` should reference a `Text` component. `danger` and `primary` are optional.
-Use literal values in `Button.action.context`; do not use `path` bindings there.
+- Keep answers under `/form`, separate from the parameters.
+- To prefill an input, point `value` at a parameter.
+- `ChoicePicker` answers are always lists. Its `options` are a list of
+  `{ "label", "value" }`, or a path to one.
+- `DateTimeInput` answers look like `2026-05-07 09:30 +0800`.
+- Do not list the submit button in `children`, and do not put other buttons in
+  the form. Place them after it.
 
-### Form
+## Limits
 
-```json
-{
-  "Form": {
-    "children": { "explicitList": ["reason_field", "priority_field"] },
-    "submit": "submit_button"
-  }
-}
-```
-
-`submit` must reference a `Button`. The renderer renders it as the Lark form
-submit control.
-
-### TextField
-
-```json
-{
-  "TextField": {
-    "name": "reason",
-    "label": { "literalString": "Reason" },
-    "text": { "path": "/form/reason" },
-    "textFieldType": "longText",
-    "required": true,
-    "placeholder": { "literalString": "Explain the decision" },
-    "maxLength": 500
-  }
-}
-```
-
-Supported `textFieldType` values are `shortText`, `longText`, `number`,
-`obscured`, and `email`.
-
-Current renderer adaptation: `number` and `email` preserve A2UI semantics but
-currently render as text inputs because the current channel API rejected those
-input types.
-
-### MultipleChoice
-
-```json
-{
-  "MultipleChoice": {
-    "name": "priority",
-    "label": { "literalString": "Priority" },
-    "selections": { "path": "/form/priority" },
-    "options": [
-      { "label": { "literalString": "Normal" }, "value": "normal" },
-      { "label": { "literalString": "High" }, "value": "high" }
-    ],
-    "maxAllowedSelections": 1,
-    "variant": "select",
-    "required": true
-  }
-}
-```
-
-Store selections as an array in the data model. Use `maxAllowedSelections: 1`
-and `variant: "select"` for single-select; `variant: "radio"` is accepted as a
-single-select alias. For multi-select, set `maxAllowedSelections` greater than 1
-and use `variant: "checkbox"` or `variant: "chips"`; the renderer maps this to
-Lark `multi_select_static`.
-
-### DateTimeInput
-
-```json
-{
-  "DateTimeInput": {
-    "name": "due_date",
-    "label": { "literalString": "Due date" },
-    "value": { "path": "/form/dueDate" },
-    "enableDate": true,
-    "enableTime": false,
-    "required": true
-  }
-}
-```
-
-Current renderer adaptation: date input currently renders through the channel's
-date picker. Time-only semantics are not rendered as a native time picker yet.
-
-## Current Channel Constraints
-
-- Every form field `name` must be non-empty and unique within the card.
-- Do not render the same interactive component twice; the current channel
-  rejects duplicate `name` values.
-- Never let a component contain itself. Only `Text` and `Divider` components may
-  be referenced more than once.
-- A card may contain at most 200 rendered elements, five nested containers, and
-  30 KB of JSON. Validation fails above these limits.
-- Prefer compact cards. A chat card is not a full app surface.
-- Do not use unsupported A2UI components from the broader standard catalog.
-
-## User Replies
-
-The reply contract is A2UI `userAction`:
-
-```json
-{
-  "userAction": {
-    "name": "submit_form",
-    "surfaceId": "request_form",
-    "sourceComponentId": "submit_button",
-    "timestamp": "2026-04-28T12:00:00.000Z",
-    "context": {
-      "source": "request_form"
-    },
-    "submittedValues": {
-      "reason": "Looks good",
-      "priority": ["high"]
-    }
-  }
-}
-```
-
-Use `userAction.name`, literal `userAction.context`, and submitted field values
-to continue the workflow. If the UI should change, emit new A2UI messages.
+A card holds 200 elements, five nested containers, and 30 KB. A list row with a
+button uses about six elements, so keep lists to about 30 rows.
+Only `Text` and `Divider` can be used in more than one place.

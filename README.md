@@ -1,97 +1,70 @@
 # lark-a2ui-renderer
 
-`lark-a2ui-renderer` is an experimental renderer for turning a constrained
-[A2UI](https://a2ui.org/) v0.8 surface into Feishu/Lark Card JSON 2.0.
+Describe a card in plain words, let an AI agent build it, and reuse it in
+Feishu/Lark with different data.
 
-The goal is to make chat-card UI portable: an LLM or host application can
-produce A2UI messages, and this library compiles them into a Lark interactive
-card while preserving a stable callback contract back to A2UI `userAction`
-events.
+The agent writes a template from [A2UI](https://a2ui.org/) v1.0 components. This
+library checks the template, fills it with data, compiles it to Lark Card JSON
+2.0, and turns button clicks back into A2UI `action` events. It is not an
+official A2UI renderer and supports a subset of the protocol; see
+[docs/architecture.md](docs/architecture.md#protocol-coverage).
 
-For the upstream protocol and specification, see the official A2UI site:
-<https://a2ui.org/>. This project implements a Lark-oriented subset; it is
-not an official A2UI renderer.
+## Make A Card With An Agent
 
-## What It Does
+Give your agent the skill in [`skills/`](skills/SKILL.md). It works without the
+rest of this repository and needs only Node.js. Then ask for what you need:
 
-- Validates a Lark-oriented subset of A2UI v0.8.
-- Maintains A2UI surface state and data model updates.
-- Renders supported components into Feishu/Lark Card JSON.
-- Embeds callback envelopes in interactive controls.
-- Converts Lark `card.action.trigger` callbacks into normalized A2UI
-  `userAction` events.
+> Make a card that asks a manager to approve a purchase. Show who is asking, the
+> amount, and the reason. The manager can approve or reject and leave a comment.
 
-The library does not send messages, call LLMs, store application state, or make
-business decisions. Those responsibilities stay with the host application.
+The agent saves a JSON template. You can check and preview it yourself:
 
-## Current Scope
+```bash
+node skills/scripts/a2ui.js list skills/templates
+node skills/scripts/a2ui.js check skills/templates/approval_request.json
+node skills/scripts/a2ui.js render skills/templates/approval_request.json data.json
+```
 
-- A2UI protocol: v0.8, following the stable protocol published at
-  <https://a2ui.org/>.
-- Target platform: Feishu/Lark interactive cards.
-- Catalog id: `urn:a2ui:catalog:lark-card:v0_8`.
-- Implementation language: TypeScript.
-
-The supported catalog is intentionally smaller than the full A2UI standard
-catalog. It focuses on components that map cleanly into an IM card surface:
-text, layout, buttons, forms, text input, choices, and date input.
-
-## Safety
-
-A2UI output usually comes from a model, so the library treats it as untrusted:
-
-- It never executes code from messages and has no runtime dependencies. It uses
-  no Node.js APIs, so it also runs on Cloudflare Workers.
-- `renderSurface` enforces a rendering budget (component count, depth, card
-  elements, card size, options, text length) and rejects cycles. See
-  [docs/contracts.md](docs/contracts.md#rendering-budget).
-- `normalizeCallback` validates the button and every submitted field before it
-  updates the surface. A rejected callback changes nothing.
-
-Verifying the Lark event signature, authorizing the operator, and rejecting
-replayed callbacks remain the host application's job.
-
-## Basic Usage
+## Use Templates In Code
 
 ```ts
 import {
   extractLarkCallback,
-  formatValidationIssues,
+  instantiateTemplate,
   normalizeCallback,
   renderSurface,
   SurfaceStore,
-  validateA2uiMessages,
-} from "lark-a2ui-renderer/v0_8";
-
-const validation = validateA2uiMessages(a2uiMessages);
-if (!validation.ok) {
-  throw new Error(formatValidationIssues(validation.issues));
-}
+} from "lark-a2ui-renderer";
 
 const store = new SurfaceStore();
-store.applyMessages(a2uiMessages);
+store.applyMessages(instantiateTemplate(template, { surfaceId: "request_42", data }));
+const { card } = renderSurface(store.getSurface("request_42"));
+// Send `card` through the Lark API.
 
-const rendered = renderSurface(store.getSurface("request_form"));
-// Host app sends rendered.card through Feishu/Lark OpenAPI.
-
-// After the host has verified the Lark event:
-const callbackInput = extractLarkCallback(rawCallback);
-const userAction = normalizeCallback(store.getSurface("request_form"), callbackInput);
-// Host app routes userAction to application logic or an LLM.
+// After verifying the Lark event:
+const { action } = normalizeCallback(
+  store.getSurface("request_42"),
+  extractLarkCallback(payload),
+);
 ```
 
-## Project Status
+Call `validateTemplate` before saving a template. `instantiateTemplate` assumes
+that it passed.
 
-This is still an experimental package. The core renderer, callback normalizer,
-semantic fixtures, LLM generation tests, and real Lark card-send matrix are in
-place. The repository also includes a distributable agent skill for authoring
-and validating this A2UI subset.
+## Safety
 
-The catalog and platform mapping may change as more real callback and rendering
-behavior is verified.
+Templates and messages usually come from a model, so they are treated as
+untrusted. The library never runs code from them, enforces Lark's card limits,
+shows HTML literally, opens only https links, and checks every submitted field
+before changing anything. It has no runtime dependencies and uses no Node.js
+APIs, so it also runs on Cloudflare Workers.
 
-Development notes, integration setup, and agent-specific operating guidance live
-in [AGENTS.md](AGENTS.md).
+Verifying Lark signatures, authorizing the operator, rejecting replays, and
+storing templates and surfaces are the host application's job.
+
+## Development
+
+See [AGENTS.md](AGENTS.md).
 
 ## License
 

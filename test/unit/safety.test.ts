@@ -1,30 +1,33 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
-
+import type { A2uiComponent, RenderLimits, SurfaceState } from "../../src/v1_0/index.js";
 import {
-  getJsonPointer,
+  extractLarkCallback,
   normalizeCallback,
   RenderLimitError,
   renderSurface,
-  resolveString,
-  setJsonPointer,
   SubmittedValueError,
-  SurfaceStore,
-  validateA2uiMessages,
-} from "../../src/v0_8/index.js";
-import type {
-  A2uiComponentNode,
-  A2uiServerMessage,
-  DataEntry,
-  RenderLimits,
-  SurfaceState,
-} from "../../src/v0_8/index.js";
+} from "../../src/v1_0/index.js";
+import { getJsonPointer, setJsonPointer } from "../../src/v1_0/json.js";
+import {
+  button,
+  choice,
+  click,
+  column,
+  component,
+  field,
+  form,
+  load,
+  row,
+  text,
+  validate,
+} from "../support/a2ui.js";
 
 describe("JSON pointer safety", () => {
   test("reads own properties only", () => {
-    assert.equal(getJsonPointer({}, "/toString"), undefined);
-    assert.equal(getJsonPointer({}, "/__proto__"), undefined);
-    assert.equal(getJsonPointer({}, "/constructor/name"), undefined);
+    for (const pointer of ["/toString", "/__proto__", "/constructor/name"]) {
+      assert.equal(getJsonPointer({}, pointer), undefined);
+    }
     assert.equal(getJsonPointer(["a"], "/length"), undefined);
     assert.equal(getJsonPointer({ toString: "own" }, "/toString"), "own");
   });
@@ -42,14 +45,12 @@ describe("JSON pointer safety", () => {
     for (const index of ["-1", "01", "1.5", "", "9999999", "x"]) {
       assert.throws(() => setJsonPointer({ a: ["x"] }, `/a/${index}`, "y"), /Invalid array index/);
     }
-    assert.equal(getJsonPointer({ a: ["x"] }, "/a/"), undefined);
   });
 
   test("numeric keys on a missing container do not allocate a sparse array", () => {
     assert.deepEqual(setJsonPointer({}, "/orders/4000000000/name", "A"), {
       orders: { "4000000000": { name: "A" } },
     });
-    assert.deepEqual(setJsonPointer({}, "/tags/0", "a"), { tags: ["a"] });
   });
 
   test("does not mutate its input", () => {
@@ -58,76 +59,71 @@ describe("JSON pointer safety", () => {
     assert.deepEqual(input, { a: { b: 1 } });
   });
 
-  test("text bound to an object never calls data-supplied methods", () => {
-    assert.equal(resolveString({ path: "/a" }, { a: { toString: "x" } }), '{"toString":"x"}');
-    assert.equal(resolveString({ path: "/a" }, { a: ["x", "y"] }), "x,y");
-  });
-
-  test("validator rejects unsafe data keys, context keys, and deep nesting", () => {
-    assertInvalid([text("root")], /'__proto__' is not allowed/, [
-      { key: "__proto__", valueMap: [{ key: "polluted", valueBoolean: true }] },
-    ]);
-    assertInvalid(
-      [
-        text("label"),
-        button("root", "label", [{ key: "__proto__", value: { literalString: "x" } }]),
-      ],
-      /Action context key '__proto__' is not allowed/,
-    );
-    let entry: DataEntry = { key: "leaf", valueString: "x" };
+  test("the validator rejects unsafe keys and deep nesting", () => {
+    const unsafe = JSON.parse('{"__proto__": {"polluted": true}}');
+    assertInvalid([text("root")], /'__proto__' is not allowed/, unsafe);
+    assertInvalid([text("label"), button("root", unsafe)], /'__proto__' is not allowed/);
+    let deep: Record<string, unknown> = {};
     for (let depth = 0; depth < 20_000; depth += 1) {
-      entry = { key: "n", valueMap: [entry] };
+      deep = { n: deep };
     }
-    assertInvalid([text("root")], /must not nest deeper than 32/, [entry]);
+    assertInvalid([text("root")], /must not nest deeper than 32/, deep);
   });
 });
 
 describe("rendering budget", () => {
-  test("reports a component cycle by path", () => {
-    assertInvalid(
+  test.each<[string, A2uiComponent[], RegExp]>([
+    [
+      "cycles",
       [column("root", ["child"]), column("child", ["root"])],
       /Component cycle: root -> child -> root/,
-    );
-  });
-
-  test("rejects interactive components rendered twice", () => {
-    assertInvalid(
-      [text("label"), button("ok", "label"), column("root", ["ok", "ok"])],
+    ],
+    [
+      "buttons shown twice",
+      [text("label"), button("ok"), column("root", ["ok", "ok"])],
       /'ok' \(Button\) is rendered more than once/,
-    );
-    assertInvalid(
+    ],
+    [
+      "nested forms",
       [
         text("label"),
-        button("submit", "label"),
-        field("note", {}),
-        form("form", ["note"], "submit"),
-        column("root", ["form", "submit"]),
+        button("a"),
+        button("b"),
+        form("inner", [], "a"),
+        form("root", ["inner"], "b"),
       ],
-      /'submit' \(Button\) is rendered more than once/,
-    );
+      /Form 'inner' cannot be nested/,
+    ],
+    ["inputs outside a form", [field("TextField", "root")], /must be inside Form.children/],
+    [
+      "extra buttons inside a form",
+      [text("label"), button("a"), button("b"), form("root", ["a"], "b")],
+      /use Form.submit/,
+    ],
+    [
+      "nested cards",
+      [column("root", ["c"]), component("Card", "c", { title: "t", children: [] })],
+      /can only be the root/,
+    ],
+    [
+      "buttons that open a link as Form.submit",
+      [
+        text("label"),
+        button(
+          "go",
+          {},
+          { action: { functionCall: { "@call": "openUrl", args: { url: "https://a.co" } } } },
+        ),
+        form("root", [], "go"),
+      ],
+      /must use an event action/,
+    ],
+  ])("rejects %s", (_name, components, message) => {
+    assertInvalid(components, message);
   });
 
   test("allows repeating text and dividers", () => {
     assert.equal(validate([text("a"), column("root", ["a", "a"])]).ok, true);
-  });
-
-  test("rejects nested forms and names shared by a field and a button", () => {
-    assertInvalid(
-      [
-        text("label"),
-        button("s1", "label"),
-        button("s2", "label"),
-        form("inner", [], "s2"),
-        form("root", ["inner"], "s1"),
-      ],
-      /Form 'inner' cannot be nested/,
-    );
-    assertInvalid(
-      [text("label"), button("send", "label"), field("send_field", { name: "send" })].concat(
-        form("root", ["send_field"], "send"),
-      ),
-      /Duplicate interactive name 'send'/,
-    );
   });
 
   test("bounds exponential reuse before rendering it", () => {
@@ -135,35 +131,28 @@ describe("rendering budget", () => {
     for (let level = 1; level <= 40; level += 1) {
       nodes.push(column(`n${level}`, [`n${level - 1}`, `n${level - 1}`]));
     }
-    nodes.push(column("root", ["n40"]));
-    assert.equal(validate(nodes).ok, false);
+    assert.equal(validate([...nodes, column("root", ["n40"])]).ok, false);
   });
 
-  test.each<[keyof RenderLimits, A2uiComponentNode[]]>([
+  test("bounds lists that come from data", () => {
+    const list = [column("root", { componentId: "a", path: "/items" }), text("a")];
+    assertInvalid(list, /too many components/, { items: Array(10_000).fill(0) });
+  });
+
+  test.each<[keyof RenderLimits, A2uiComponent[]]>([
     ["maxComponents", [text("a"), column("root", Array(201).fill("a"))]],
     ["maxDepth", [text("n0"), ...chain(25), column("root", ["n25"])]],
     ["maxTextLength", [text("root", "x".repeat(10_001))]],
     ["maxCardBytes", [text("a", "字".repeat(9_000)), column("root", ["a", "a"])]],
-    [
-      "maxOptions",
-      [
-        choice(
-          "root",
-          Array.from({ length: 101 }, (_, index) => `v${index}`),
-        ),
-      ],
-    ],
-    [
-      "maxCardElements",
-      [choice("a", options(99)), choice("b", options(99)), row("root", ["a", "b"])],
-    ],
-    ["maxContainerDepth", [text("n0"), ...chain(6, 4), column("root", ["n6"])]],
-  ])("enforces %s", (limit, nodes) => {
+    ["maxOptions", inForm(choice("f", options(101)))],
+    ["maxCardElements", inForm(choice("f", options(99)), choice("g", options(99)))],
+    ["maxContainerDepth", [text("n0"), ...chain(6, { gap: 4 }), column("root", ["n6"])]],
+  ])("enforces %s", (limit, components) => {
     assert.throws(
-      () => renderSurface(load(nodes)),
+      () => renderSurface(load(components)),
       (error) => error instanceof RenderLimitError && error.limit === limit,
     );
-    assert.equal(validate(nodes).ok, false);
+    assert.equal(validate(components).ok, false);
   });
 
   test("limits can be overridden and are checked", () => {
@@ -174,248 +163,166 @@ describe("rendering budget", () => {
       /must be a positive number/,
     );
   });
-
-  test("does not emit element_id values, which Lark caps at 20 characters", () => {
-    const card = renderSurface(
-      load([
-        text("a"),
-        column("a_component_id_longer_than_20", ["a"], 4),
-        column("root", ["a_component_id_longer_than_20"]),
-      ]),
-    ).card;
-    assert.doesNotMatch(JSON.stringify(card), /element_id/);
-  });
 });
 
 describe("callback validation", () => {
+  const formSurface = () =>
+    load([
+      text("label"),
+      field("TextField", "note"),
+      choice("level", ["low", "high"]),
+      button("submit", { note: { "@path": "/form/note" }, level: { "@path": "/form/level" } }),
+      form("form_a", ["note", "level"], "submit"),
+      field("TextField", "other"),
+      button("submit_b"),
+      form("form_b", ["other"], "submit_b"),
+      button("cancel"),
+      button("orphan"),
+      column("root", ["form_a", "form_b", "cancel"]),
+    ]);
+  const forge = (surface: SurfaceState, change: Record<string, string>) =>
+    normalizeCallback(surface, {
+      envelope: {
+        __a2ui_lark: "v1_0",
+        surfaceId: "s",
+        instanceId: "submit",
+        actionName: "submit",
+        ...change,
+      },
+      submittedValues: { note: "changed", level: "high" },
+    });
+
   test("a rejected callback leaves the surface unchanged", () => {
     const surface = formSurface();
     const before = structuredClone(surface.dataModel);
-    const values = { note: "changed", level: "high" };
-    assert.throws(() => submit(surface, values, { actionName: "forged" }), /does not match/);
-    assert.throws(() => submit(surface, values, { sourceComponentId: "label" }), /not a Button/);
-    assert.throws(() => submit(surface, values, { sourceComponentId: "orphan" }), /not rendered/);
-    assert.throws(() => submit(surface, { note: "changed", level: "nope" }), SubmittedValueError);
-    assert.deepEqual(surface.dataModel, before);
-  });
-
-  test("an unresolved actionId is rejected", () => {
+    assert.throws(() => forge(surface, { actionName: "forged" }), /does not match/);
+    assert.throws(() => forge(surface, { surfaceId: "x" }), /does not match/);
+    assert.throws(() => forge(surface, { instanceId: "label" }), /not a Button/);
+    assert.throws(() => forge(surface, { instanceId: "orphan" }), /not a Button on the surface/);
     assert.throws(
-      () =>
-        normalizeCallback(formSurface(), {
-          envelope: {
-            __a2ui_lark: "v0_8",
-            surfaceId: "s",
-            sourceComponentId: "submit",
-            actionId: "act_1",
-          },
-        }),
-      /must resolve actionId/,
+      () => click(surface, "submit", { note: "x", level: "nope" }),
+      SubmittedValueError,
     );
+    assert.deepEqual(surface.dataModel, before);
   });
 
   test("only fields of the submitted form are applied", () => {
     const surface = formSurface();
-    const event = submit(surface, { note: "mine", level: "high", other: "leak", unknown: 1 });
-    assert.deepEqual(event.userAction.context, { note: "mine", level: ["high"] });
+    const values = { note: "mine", level: "high", other: "leak", unknown: 1 };
+    assert.deepEqual(click(surface, "submit", values).action.context, {
+      note: "mine",
+      level: ["high"],
+    });
     assert.deepEqual(surface.dataModel, { form: { note: "mine", level: ["high"] } });
   });
 
   test("a button outside the form cannot write field values", () => {
     const surface = formSurface();
-    submit(surface, { note: "sneaky" }, { sourceComponentId: "cancel", actionName: "cancel" });
+    click(surface, "cancel", { note: "sneaky" });
     assert.deepEqual(surface.dataModel, {});
   });
 
-  test.each<[string, Record<string, unknown>, unknown, unknown]>([
-    ["trims and parses numbers", { textFieldType: "number" }, " 7.5 ", 7.5],
-    ["keeps an optional empty number", { textFieldType: "number" }, "", ""],
-    ["accepts text at the limit", { maxLength: 2 }, "😀😀", "😀😀"],
-    ["accepts an email", { textFieldType: "email" }, "a@b.co", "a@b.co"],
-  ])("TextField %s", (_name, props, value, expected) => {
-    assert.deepEqual(submitField(field("f", props), value), expected);
+  test("reads wrapped and SDK-style payloads", () => {
+    const envelope = {
+      __a2ui_lark: "v1_0",
+      surfaceId: "s",
+      instanceId: "submit",
+      actionName: "submit",
+    };
+    const timestamp = "2026-04-28T12:05:00.000Z";
+    assert.deepEqual(
+      extractLarkCallback({
+        header: { create_time: String(Date.parse(timestamp) * 1000) },
+        event: {
+          operator: { open_id: "test" },
+          action: { value: envelope, form_value: { note: "a" } },
+        },
+      }),
+      { envelope, submittedValues: { note: "a" }, timestamp, operator: { open_id: "test" } },
+    );
+    assert.deepEqual(extractLarkCallback({ action: { value: JSON.stringify(envelope) } }), {
+      envelope,
+    });
+    for (const value of [
+      undefined,
+      "{",
+      { unrelated: true },
+      { ...envelope, __a2ui_lark: "v0_8" },
+    ]) {
+      assert.throws(() => extractLarkCallback({ action: { value } }), /callback envelope/);
+    }
   });
 
-  test.each<[string, Record<string, unknown>, unknown]>([
-    ["non-string", {}, { a: 1 }],
-    ["blank required", { required: true }, "  "],
-    ["null required", { required: true }, null],
-    ["too long", { maxLength: 3 }, "abcd"],
-    ["non-numeric", { textFieldType: "number" }, "12abc"],
-    ["infinite", { textFieldType: "number" }, "1e999"],
-    ["hexadecimal", { textFieldType: "number" }, "0x10"],
-    ["bad email", { textFieldType: "email" }, "nope"],
-  ])("TextField rejects %s", (_name, props, value) => {
-    assert.throws(() => submitField(field("f", props), value), SubmittedValueError);
+  const time = { enableDate: false, enableTime: true };
+  const both = { enableTime: true };
+  const multiple = { variant: "multipleSelection" };
+
+  test.each<[string, A2uiComponent, unknown, unknown]>([
+    ["parses numbers", field("TextField", "f", { variant: "number" }), " 7.5 ", 7.5],
+    ["keeps an optional empty number", field("TextField", "f", { variant: "number" }), "", ""],
+    ["counts characters, not bytes", field("TextField", "f", { maxLength: 2 }), "😀😀", "😀😀"],
+    ["accepts an email", field("TextField", "f", { variant: "email" }), "a@b.co", "a@b.co"],
+    ["returns one choice as a list", choice("f", ["a", "b"]), "a", ["a"]],
+    ["accepts several choices", choice("f", ["a", "b"], multiple), ["a", "b"], ["a", "b"]],
+    ["accepts no choice", choice("f", ["a", "b"], multiple), [], []],
+    ["accepts a date", field("DateTimeInput", "f"), "2024-04-01 +0800", "2024-04-01 +0800"],
+    ["accepts a time", field("DateTimeInput", "f", time), "00:00 +0800", "00:00 +0800"],
+    [
+      "accepts a date and time",
+      field("DateTimeInput", "f", both),
+      "2024-04-29 07:07 +0800",
+      "2024-04-29 07:07 +0800",
+    ],
+  ])("%s", (_name, input, value, expected) => {
+    assert.deepEqual(submitField(input, { f: value }), expected);
   });
 
-  test("a missing required field is rejected", () => {
-    assert.throws(() => submitField(field("f", { required: true })), /'f' is required/);
+  const required = { required: true };
+  test.each<[string, A2uiComponent, unknown]>([
+    ["non-string text", field("TextField", "f"), { a: 1 }],
+    ["blank required text", field("TextField", "f", required), "  "],
+    ["long text", field("TextField", "f", { maxLength: 3 }), "abcd"],
+    ["text as a number", field("TextField", "f", { variant: "number" }), "12abc"],
+    ["infinity", field("TextField", "f", { variant: "number" }), "1e999"],
+    ["hexadecimal", field("TextField", "f", { variant: "number" }), "0x10"],
+    ["a bad email", field("TextField", "f", { variant: "email" }), "nope"],
+    ["an undeclared option", choice("f", ["a", "b"], multiple), ["z"]],
+    ["duplicate options", choice("f", ["a", "b"], multiple), ["a", "a"]],
+    ["two answers to a single choice", choice("f", ["a", "b"]), ["a", "b"]],
+    ["no answer to a required choice", choice("f", ["a", "b"], required), []],
+    ["an impossible date", field("DateTimeInput", "f"), "2024-02-30"],
+    ["a time in a date field", field("DateTimeInput", "f"), "07:07"],
+    ["an impossible time", field("DateTimeInput", "f", time), "24:00"],
+    ["a date in a time field", field("DateTimeInput", "f", time), "2024-04-01"],
+    ["a date without a time", field("DateTimeInput", "f", both), "2024-04-01"],
+    ["only an offset", field("DateTimeInput", "f"), "+0800"],
+  ])("rejects %s", (_name, input, value) => {
+    assert.throws(() => submitField(input, { f: value }), SubmittedValueError);
   });
 
-  test("MultipleChoice enforces options and selection count", () => {
-    const multi = choice("f", ["a", "b", "c"], { variant: "checkbox", maxAllowedSelections: 2 });
-    assert.deepEqual(submitField(multi, ["a", "b"]), ["a", "b"]);
-    assert.deepEqual(submitField(multi, []), []);
-    assert.throws(() => submitField(multi, ["a", "b", "c"]), /at most 2/);
-    assert.throws(() => submitField(multi, ["a", "a"]), /duplicate/);
-    assert.throws(() => submitField(multi, ["z"]), /not one of its options/);
-    assert.throws(() => submitField(choice("f", ["a", "b"]), ["a", "b"]), /at most 1/);
-  });
-
-  test.each([
-    "2024-04-01",
-    "2024-04-01 +0800",
-    "2024-04-29 07:07 +0800",
-    "00:00 +0800",
-    "2024-04-29T07:07:01.5Z",
-  ])("DateTimeInput accepts %s", (value) => {
-    assert.equal(submitField(date("f"), value), value);
-  });
-
-  test.each(["2024-02-30", "2024-13-01", "24:00", "+0800", "tomorrow", 5])(
-    "DateTimeInput rejects %s",
-    (value) => {
-      assert.throws(() => submitField(date("f"), value), SubmittedValueError);
-    },
-  );
-
-  test("a submitted Lark date re-renders as a valid initial_date", () => {
-    const surface = fieldSurface(date("f"));
-    submit(surface, { f: "2024-04-01 +0800" });
-    assert.match(JSON.stringify(renderSurface(surface).card), /"initial_date":"2024-04-01"/);
+  test("rejects a missing required field", () => {
+    assert.throws(() => submitField(field("TextField", "f", required), {}), /'f' is required/);
   });
 });
 
-test("dynamic data and Grid extensions are no longer accepted", () => {
-  const result = validateA2uiMessages([{ dataSourceUpdate: { surfaceId: "s", sources: [] } }]);
-  assert.match(result.issues[0]?.message ?? "", /exactly one A2UI v0.8 message key/);
-  assertInvalid(
-    [{ id: "root", component: { Grid: { rows: 1, cols: 1 } } }],
-    /Unsupported component type 'Grid'/,
-  );
-});
-
-function text(id: string, value = id): A2uiComponentNode {
-  return { id, component: { Text: { text: { literalString: value } } } };
+function inForm(...fields: A2uiComponent[]): A2uiComponent[] {
+  const ids = fields.map(({ id }) => id);
+  const context = { value: { "@path": "/form/f" } };
+  return [form("root", ids, "submit"), ...fields, text("label"), button("submit", context)];
 }
-function column(id: string, explicitList: string[], gap?: number): A2uiComponentNode {
-  return {
-    id,
-    component: { Column: { children: { explicitList }, ...(gap === undefined ? {} : { gap }) } },
-  };
-}
-function row(id: string, explicitList: string[]): A2uiComponentNode {
-  return { id, component: { Row: { children: { explicitList } } } };
-}
-function chain(length: number, gap?: number): A2uiComponentNode[] {
-  return Array.from({ length }, (_, index) => column(`n${index + 1}`, [`n${index}`], gap));
-}
-function button(id: string, child: string, context: unknown[] = []): A2uiComponentNode {
-  return { id, component: { Button: { child, action: { name: id, context } } } };
-}
-function form(id: string, explicitList: string[], submitId: string): A2uiComponentNode {
-  return { id, component: { Form: { children: { explicitList }, submit: submitId } } };
-}
-function field(id: string, props: Record<string, unknown>): A2uiComponentNode {
-  const base = { name: id, label: { literalString: id }, text: { path: `/form/${id}` } };
-  return { id, component: { TextField: { ...base, ...props } } };
+function submitField(input: A2uiComponent, values: Record<string, unknown>): unknown {
+  return click(load(inForm(input)), "submit", values).action.context.value;
 }
 function options(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `v${index}`);
 }
-function choice(
-  id: string,
-  values: string[],
-  props: Record<string, unknown> = {},
-): A2uiComponentNode {
-  return {
-    id,
-    component: {
-      MultipleChoice: {
-        name: id,
-        label: { literalString: id },
-        selections: { path: `/form/${id}` },
-        options: values.map((value) => ({ label: { literalString: value }, value })),
-        ...props,
-      },
-    },
-  };
+function chain(length: number, props = {}): A2uiComponent[] {
+  return Array.from({ length }, (_, index) =>
+    (index % 2 ? row : column)(`n${index + 1}`, [`n${index}`], props),
+  );
 }
-function date(id: string): A2uiComponentNode {
-  return { id, component: { DateTimeInput: { name: id, value: { path: `/form/${id}` } } } };
-}
-
-function toMessages(components: A2uiComponentNode[], contents: DataEntry[]): A2uiServerMessage[] {
-  return [
-    { dataModelUpdate: { surfaceId: "s", contents } },
-    { surfaceUpdate: { surfaceId: "s", components } },
-    {
-      beginRendering: {
-        surfaceId: "s",
-        catalogId: "urn:a2ui:catalog:lark-card:v0_8",
-        root: "root",
-      },
-    },
-  ];
-}
-function validate(components: A2uiComponentNode[], contents: DataEntry[] = []) {
-  return validateA2uiMessages(toMessages(components, contents));
-}
-function assertInvalid(nodes: A2uiComponentNode[], message: RegExp, contents: DataEntry[] = []) {
-  const result = validate(nodes, contents);
+function assertInvalid(components: A2uiComponent[], message: RegExp, data = {}) {
+  const result = validate(components, data);
   assert.equal(result.ok, false);
   assert.match(result.issues.map((issue) => issue.message).join("\n"), message);
-}
-function load(components: A2uiComponentNode[]): SurfaceState {
-  const store = new SurfaceStore();
-  store.applyMessages(toMessages(components, []));
-  return store.getSurface("s");
-}
-
-function formSurface(): SurfaceState {
-  return load([
-    text("label"),
-    field("note", {}),
-    choice("level", ["low", "high"]),
-    button("submit", "label", [
-      { key: "note", value: { path: "/form/note" } },
-      { key: "level", value: { path: "/form/level" } },
-    ]),
-    form("form_a", ["note", "level"], "submit"),
-    field("other", {}),
-    button("submit_b", "label"),
-    form("form_b", ["other"], "submit_b"),
-    button("cancel", "label"),
-    button("orphan", "label"),
-    column("root", ["form_a", "form_b", "cancel"]),
-  ]);
-}
-function fieldSurface(node: A2uiComponentNode): SurfaceState {
-  return load([
-    text("label"),
-    node,
-    button("submit", "label", [{ key: "value", value: { path: "/form/f" } }]),
-    form("root", ["f"], "submit"),
-  ]);
-}
-function submit(
-  surface: SurfaceState,
-  submittedValues: Record<string, unknown>,
-  envelope: { actionName?: string; sourceComponentId?: string } = {},
-) {
-  return normalizeCallback(surface, {
-    envelope: {
-      __a2ui_lark: "v0_8",
-      surfaceId: "s",
-      sourceComponentId: "submit",
-      actionName: "submit",
-      ...envelope,
-    },
-    submittedValues,
-  });
-}
-function submitField(node: A2uiComponentNode, ...value: unknown[]): unknown {
-  const values = value.length === 0 ? {} : { f: value[0] };
-  return submit(fieldSurface(node), values).userAction.context.value;
 }

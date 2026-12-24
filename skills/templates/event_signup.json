@@ -1,0 +1,95 @@
+{
+  "name": "event_signup",
+  "description": "Collect sign-ups for an event: sessions, preferred date, number of guests, and email.",
+  "parameters": {
+    "eventName": { "type": "string" },
+    "intro": { "type": "string" },
+    "sessions": {
+      "type": "array",
+      "description": "Sessions people can choose from.",
+      "items": {
+        "type": "object",
+        "properties": { "label": { "type": "string" }, "value": { "type": "string" } }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Card",
+      "title": { "@path": "/eventName" },
+      "tone": "success",
+      "children": ["intro_box", "signup_form"]
+    },
+    {
+      "id": "intro_box",
+      "component": "Box",
+      "backgroundColor": "#F5F6F7",
+      "padding": 12,
+      "children": ["intro"]
+    },
+    { "id": "intro", "component": "Text", "text": { "@path": "/intro" } },
+    {
+      "id": "signup_form",
+      "component": "Form",
+      "children": ["sessions", "date", "guests", "email"],
+      "submit": "submit"
+    },
+    {
+      "id": "sessions",
+      "component": "ChoicePicker",
+      "label": "Sessions",
+      "value": { "@path": "/form/sessions" },
+      "options": { "@path": "/sessions" },
+      "variant": "multipleSelection",
+      "required": true
+    },
+    {
+      "id": "date",
+      "component": "DateTimeInput",
+      "label": "Preferred date",
+      "value": { "@path": "/form/date" }
+    },
+    {
+      "id": "guests",
+      "component": "TextField",
+      "label": "Number of guests",
+      "value": { "@path": "/form/guests" },
+      "variant": "number"
+    },
+    {
+      "id": "email",
+      "component": "TextField",
+      "label": "Email",
+      "value": { "@path": "/form/email" },
+      "variant": "email",
+      "required": true
+    },
+    { "id": "submit_label", "component": "Text", "text": "Sign up" },
+    {
+      "id": "submit",
+      "component": "Button",
+      "child": "submit_label",
+      "variant": "primary",
+      "action": {
+        "event": {
+          "name": "sign_up",
+          "context": {
+            "sessions": { "@path": "/form/sessions" },
+            "date": { "@path": "/form/date" },
+            "guests": { "@path": "/form/guests" },
+            "email": { "@path": "/form/email" }
+          }
+        }
+      }
+    }
+  ],
+  "sampleData": {
+    "eventName": "Team workshop",
+    "intro": "Choose the sessions you want to join.",
+    "sessions": [
+      { "label": "Morning", "value": "morning" },
+      { "label": "Afternoon", "value": "afternoon" }
+    ]
+  }
+}

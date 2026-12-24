@@ -1,0 +1,84 @@
+{
+  "name": "approval_request",
+  "description": "Ask one person to approve or reject a request, with an optional comment.",
+  "parameters": {
+    "requestId": { "type": "string", "description": "Returned with the answer." },
+    "title": { "type": "string" },
+    "requester": { "type": "string" },
+    "summary": { "type": "string" },
+    "detailsUrl": { "type": "string", "description": "https link to the full request." }
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Card",
+      "title": { "@path": "/title" },
+      "subtitle": {
+        "@call": "formatString",
+        "args": { "value": "Requested by ${/requester}" }
+      },
+      "tone": "info",
+      "children": ["summary", "details", "divider", "decision_form"]
+    },
+    { "id": "summary", "component": "Text", "text": { "@path": "/summary" } },
+    { "id": "details_label", "component": "Text", "text": "View details" },
+    {
+      "id": "details",
+      "component": "Button",
+      "child": "details_label",
+      "action": {
+        "functionCall": { "@call": "openUrl", "args": { "url": { "@path": "/detailsUrl" } } }
+      }
+    },
+    { "id": "divider", "component": "Divider" },
+    {
+      "id": "decision_form",
+      "component": "Form",
+      "children": ["decision", "comment"],
+      "submit": "submit"
+    },
+    {
+      "id": "decision",
+      "component": "ChoicePicker",
+      "label": "Decision",
+      "value": { "@path": "/form/decision" },
+      "options": [
+        { "label": "Approve", "value": "approve" },
+        { "label": "Reject", "value": "reject" }
+      ],
+      "required": true
+    },
+    {
+      "id": "comment",
+      "component": "TextField",
+      "label": "Comment",
+      "value": { "@path": "/form/comment" },
+      "variant": "longText",
+      "maxLength": 500
+    },
+    { "id": "submit_label", "component": "Text", "text": "Send" },
+    {
+      "id": "submit",
+      "component": "Button",
+      "child": "submit_label",
+      "variant": "primary",
+      "action": {
+        "event": {
+          "name": "submit_decision",
+          "context": {
+            "requestId": { "@path": "/requestId" },
+            "decision": { "@path": "/form/decision" },
+            "comment": { "@path": "/form/comment" }
+          }
+        }
+      }
+    }
+  ],
+  "sampleData": {
+    "requestId": "REQ-42",
+    "title": "New laptop",
+    "requester": "Alex",
+    "summary": "**Reason:** the current laptop no longer turns on.",
+    "detailsUrl": "https://example.com/requests/42"
+  }
+}
