@@ -65,6 +65,29 @@ export function readOptions(
   });
 }
 
+const OPEN_ID = /^ou_\w+$/;
+
+/** The open_ids a PersonPicker offers, or undefined for everyone in the chat. */
+export function readPeople(
+  picker: A2uiComponent,
+  dataModel: unknown,
+  scope: Scope,
+): string[] | undefined {
+  if (!isRecord(picker.people)) {
+    return undefined;
+  }
+  const people = getJsonPointer(dataModel, resolvePath(picker.people["@path"] as string, scope));
+  // Lark would offer everyone in the chat for an empty or invalid list.
+  if (!Array.isArray(people) || people.length === 0 || !people.every(isOpenId)) {
+    throw new Error(`PersonPicker '${picker.id}' needs a list of open_ids that start with 'ou_'`);
+  }
+  return [...new Set(people)];
+}
+
+function isOpenId(value: unknown): value is string {
+  return typeof value === "string" && OPEN_ID.test(value);
+}
+
 /**
  * Validates the values submitted for `form` and returns the data model with
  * them applied. A field missing from the submission counts as empty. Values that
@@ -81,16 +104,36 @@ export function readFormValues(
       continue;
     }
     const submitted = Object.hasOwn(submittedValues, id) ? submittedValues[id] : null;
-    const value =
-      component.component === "ChoicePicker"
-        ? readSelections(component, id, submitted, readOptions(component, dataModel, scope))
-        : component.component === "DateTimeInput"
-          ? readDateTime(component, id, submitted)
-          : readTextField(component, id, submitted);
+    const value = readInput(component, id, submitted, dataModel, scope);
     const binding = component.value as { "@path": string };
     updated = setJsonPointer(updated, resolvePath(binding["@path"], scope), value);
   }
   return updated;
+}
+
+function readInput(
+  input: A2uiComponent,
+  name: string,
+  submitted: unknown,
+  dataModel: unknown,
+  scope: Scope,
+): unknown {
+  switch (input.component) {
+    case "ChoicePicker": {
+      const values = readOptions(input, dataModel, scope).map((option) => option.value);
+      return readSelections(input, name, submitted, (entry) => values.includes(entry as string));
+    }
+    case "PersonPicker": {
+      const people = readPeople(input, dataModel, scope);
+      return readSelections(input, name, submitted, (entry) =>
+        people === undefined ? isOpenId(entry) : people.includes(entry as string),
+      );
+    }
+    case "DateTimeInput":
+      return readDateTime(input, name, submitted);
+    default:
+      return readTextField(input, name, submitted);
+  }
 }
 
 function readTextField(field: A2uiComponent, name: string, value: unknown): unknown {
@@ -123,7 +166,7 @@ function readSelections(
   picker: A2uiComponent,
   name: string,
   value: unknown,
-  options: ChoiceOption[],
+  isOffered: (value: unknown) => boolean,
 ): string[] {
   const selections: unknown[] = Array.isArray(value)
     ? value
@@ -134,8 +177,7 @@ function readSelections(
     assertNotRequired(picker, name);
     return [];
   }
-  const allowed = new Set<unknown>(options.map((option) => option.value));
-  if (!selections.every((entry): entry is string => allowed.has(entry))) {
+  if (!selections.every((entry): entry is string => isOffered(entry))) {
     throw new SubmittedValueError(name, "contains a value that is not one of its options");
   }
   if (new Set(selections).size !== selections.length) {

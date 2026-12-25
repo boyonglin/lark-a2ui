@@ -164,6 +164,55 @@
         "component"
       ]
     },
+    "Table": {
+      "type": "object",
+      "description": "Table with one row for each item of a list. Shows 10 rows per page. Cannot be in a Form.",
+      "properties": {
+        "component": {
+          "const": "Table"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "description": "Columns as {name, label, type}. name is the property to read from each row. type is text (default), number (right-aligned, needs numbers), or tag (colored label; the cell is a string or {text, tone}).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "$ref": "common_types.json#/$defs/DynamicString"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "number",
+                  "tag"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "rows": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Binding to the list of rows. Each row is an object."
+        }
+      },
+      "required": [
+        "component",
+        "columns",
+        "rows"
+      ]
+    },
     "Button": {
       "type": "object",
       "description": "Button that sends an event or opens a link. Inside a Form, only Form.submit may be a Button.",
@@ -361,6 +410,44 @@
         "label",
         "value"
       ]
+    },
+    "PersonPicker": {
+      "type": "object",
+      "description": "Picker for one or more people. Must be inside a Form.",
+      "properties": {
+        "component": {
+          "const": "PersonPicker"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "Label shown to the user."
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Where the selected Lark open_ids are stored. Always a list of strings."
+        },
+        "people": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Binding to a list of open_ids to choose from. Everyone in the chat if omitted."
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "mutuallyExclusive",
+            "multipleSelection"
+          ],
+          "description": "One person or several. Defaults to mutuallyExclusive."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether the user must fill in this field. Defaults to false."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ]
     }
   },
   "functions": {
@@ -442,6 +529,9 @@
           "$ref": "#/components/Divider"
         },
         {
+          "$ref": "#/components/Table"
+        },
+        {
           "$ref": "#/components/Button"
         },
         {
@@ -455,6 +545,9 @@
         },
         {
           "$ref": "#/components/DateTimeInput"
+        },
+        {
+          "$ref": "#/components/PersonPicker"
         }
       ],
       "discriminator": {

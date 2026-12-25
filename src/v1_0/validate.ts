@@ -1,5 +1,5 @@
 import type { PropSpec } from "./catalog.js";
-import { getComponentSpec, LARK_CARD_CATALOG_ID } from "./catalog.js";
+import { getComponentSpec, LARK_CARD_CATALOG_ID, TABLE_COLUMN_TYPES } from "./catalog.js";
 import { isBinding, parseFormatString } from "./expression.js";
 import { isRecord, isUnsafeKey } from "./json.js";
 import type { RenderLimits } from "./limits.js";
@@ -31,6 +31,9 @@ export interface ValidationOptions {
 
 type Report = (path: string, message: string, severity?: ValidationIssue["severity"]) => void;
 type Check = (value: unknown, path: string, report: Report) => void;
+
+/** Lark hides columns after the 50th. */
+const MAX_TABLE_COLUMNS = 50;
 
 const IDENTIFIER = /^[\p{XID_Start}_][\p{XID_Continue}]*$/u;
 
@@ -279,6 +282,7 @@ function checkProp(prop: PropSpec, value: unknown, path: string, report: Report)
       checkDynamicString(value, path, report);
       return;
     case "inputBinding":
+    case "listBinding":
       checkBinding(value, path, report);
       return;
     case "componentId":
@@ -289,6 +293,9 @@ function checkProp(prop: PropSpec, value: unknown, path: string, report: Report)
       return;
     case "options":
       checkOptions(value, path, report);
+      return;
+    case "columns":
+      checkColumns(value, path, report);
       return;
     case "action":
       checkAction(value, path, report);
@@ -391,6 +398,38 @@ const checkOptions: Check = (value, path, report) => {
       },
       report,
     );
+  }
+};
+
+const checkColumnType: Check = (value, path, report) => {
+  if (!(TABLE_COLUMN_TYPES as readonly unknown[]).includes(value)) {
+    report(path, `Expected one of: ${TABLE_COLUMN_TYPES.join(", ")}`);
+  }
+};
+
+const checkColumns: Check = (value, path, report) => {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_TABLE_COLUMNS) {
+    report(path, `Expected 1 to ${MAX_TABLE_COLUMNS} columns`);
+    return;
+  }
+  const names = new Set<unknown>();
+  for (const [index, column] of value.entries()) {
+    checkFields(
+      column,
+      `${path}/${index}`,
+      {
+        name: { check: checkIdentifier, required: true },
+        label: { check: checkDynamicString, required: true },
+        type: { check: checkColumnType },
+      },
+      report,
+    );
+    if (isRecord(column)) {
+      if (names.has(column.name)) {
+        report(`${path}/${index}/name`, `Duplicate column '${String(column.name)}'`);
+      }
+      names.add(column.name);
+    }
   }
 };
 

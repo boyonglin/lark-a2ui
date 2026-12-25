@@ -1,6 +1,6 @@
-import { isInputComponent } from "./catalog.js";
+import { isInputComponent, TONES } from "./catalog.js";
 import { readPaths, resolvePath, resolveText, resolveValue } from "./expression.js";
-import { readOptions, readPickerMode } from "./form-values.js";
+import { readOptions, readPeople, readPickerMode } from "./form-values.js";
 import { getJsonPointer, isRecord } from "./json.js";
 import { assertWithinLimit, resolveLimits } from "./limits.js";
 import { expandSurface, readComponent, walkInstances } from "./tree.js";
@@ -20,6 +20,17 @@ const BOX_BACKGROUNDS = {
     warning: "orange-50",
     danger: "red-50",
 };
+/** Names from Lark's tag palette. */
+const TAG_COLORS = new Map([
+    ["neutral", "neutral"],
+    ["info", "blue"],
+    ["success", "green"],
+    ["warning", "orange"],
+    ["danger", "red"],
+]);
+/** Lark shows at most 10 table rows per page and 5 tables per card. */
+const TABLE_PAGE_SIZE = 10;
+const MAX_TABLES = 5;
 /** Lark limits placeholder text to 100 characters. */
 const MAX_PLACEHOLDER_LENGTH = 100;
 export function renderSurface(surface, options = {}) {
@@ -61,6 +72,8 @@ function renderInstance(context, instance) {
             ];
         case "Divider":
             return [{ tag: "hr" }];
+        case "Table":
+            return [renderTable(context, instance)];
         case "Column":
             return component.gap === undefined
                 ? renderChildren(context, instance)
@@ -83,6 +96,8 @@ function renderInstance(context, instance) {
             return [renderTextField(context, instance)];
         case "ChoicePicker":
             return [renderLabel(context, instance), renderChoicePicker(context, instance)];
+        case "PersonPicker":
+            return [renderLabel(context, instance), renderPersonPicker(context, instance)];
         case "DateTimeInput":
             return [renderLabel(context, instance), renderDateTimeInput(context, instance)];
         default:
@@ -112,7 +127,7 @@ function renderHeader(context, card) {
     };
 }
 function renderContainer(context, instance, column) {
-    if (containsForm(instance)) {
+    if (containsTopLevelElement(instance)) {
         return renderChildren(context, instance);
     }
     return [
@@ -133,7 +148,7 @@ function renderContainer(context, instance, column) {
     ];
 }
 function renderRow(context, instance) {
-    if (containsForm(instance)) {
+    if (containsTopLevelElement(instance)) {
         return renderChildren(context, instance);
     }
     const { justify, gap } = instance.component;
@@ -152,14 +167,70 @@ function renderRow(context, instance) {
         },
     ];
 }
-/** Lark only accepts a form at the top level of the card, so its containers are dropped. */
-function containsForm(instance) {
+/** Lark only accepts forms and tables at the top level, so their containers are dropped. */
+function containsTopLevelElement(instance) {
     for (const { component } of walkInstances(instance)) {
-        if (component.component === "Form") {
+        if (component.component === "Form" || component.component === "Table") {
             return true;
         }
     }
     return false;
+}
+function renderTable(context, table) {
+    const { id } = table.component;
+    const columns = table.component.columns;
+    const path = table.component.rows["@path"];
+    const rows = getJsonPointer(context.surface.dataModel, resolvePath(path, table.scope));
+    if (rows === undefined) {
+        context.warnings.push({
+            code: "UNRESOLVED_BINDING",
+            componentId: id,
+            message: `No list at '${path}'`,
+        });
+    }
+    else if (!Array.isArray(rows) || !rows.every(isRecord)) {
+        throw new Error(`Table '${id}' rows must be a list of objects`);
+    }
+    return {
+        tag: "table",
+        page_size: TABLE_PAGE_SIZE,
+        row_height: "auto",
+        header_style: { background_style: "grey", bold: true },
+        columns: columns.map(({ name, label, type }) => ({
+            name,
+            display_name: readText(context, table, label),
+            data_type: type === "tag" ? "options" : (type ?? "text"),
+            ...(type === "number" ? { format: { separator: true } } : {}),
+        })),
+        rows: (rows ?? []).map((row) => Object.fromEntries(columns.flatMap((column) => {
+            const value = Object.hasOwn(row, column.name) ? row[column.name] : undefined;
+            return value == null || value === ""
+                ? []
+                : [[column.name, renderCell(context, id, column, value)]];
+        }))),
+    };
+}
+function renderCell(context, tableId, { name, type }, value) {
+    if (type === "number") {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            throw new Error(`Table '${tableId}' column '${name}' needs numbers`);
+        }
+        return value;
+    }
+    const { text, tone } = type === "tag" && isRecord(value) ? value : { text: value, tone: undefined };
+    if (typeof text === "object" || text === undefined) {
+        throw new Error(`Table '${tableId}' column '${name}' needs text`);
+    }
+    const content = String(text);
+    assertWithinLimit(context.limits, "maxTextLength", content.length, "Text value is too long");
+    if (type !== "tag") {
+        return content;
+    }
+    const color = TAG_COLORS.get(tone ?? "neutral");
+    if (color === undefined) {
+        throw new Error(`Table '${tableId}' column '${name}' tone must be one of: ${TONES.join(", ")}`);
+    }
+    return [{ text: content, color }];
 }
 function renderForm(context, form) {
     const submit = form.submit;
@@ -324,6 +395,27 @@ function renderChoicePicker(context, picker) {
         ...(index < 0 ? {} : { initial_index: index + 1 }),
     };
 }
+function renderPersonPicker(context, picker) {
+    const { label, variant, required } = picker.component;
+    const people = readPeople(picker.component, context.surface.dataModel, picker.scope);
+    assertWithinLimit(context.limits, "maxOptions", people?.length ?? 0, `PersonPicker '${picker.id}' has too many people`);
+    const value = readInitialValue(context, picker);
+    const selected = (Array.isArray(value) ? value : [value]).filter((id) => typeof id === "string" && id !== "" && (people === undefined || people.includes(id)));
+    const isMultiple = variant === "multipleSelection";
+    return {
+        tag: isMultiple ? "multi_select_person" : "select_person",
+        name: picker.id,
+        placeholder: placeholderText(readText(context, picker, label)),
+        ...(people === undefined ? {} : { options: people.map((id) => ({ value: id })) }),
+        ...(selected.length === 0
+            ? {}
+            : isMultiple
+                ? { selected_values: selected }
+                : { initial_option: selected[0] }),
+        required: required === true,
+        width: "fill",
+    };
+}
 function renderDateTimeInput(context, input) {
     const value = String(readInitialValue(context, input) ?? "");
     const date = /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0];
@@ -404,6 +496,7 @@ function toMarkdown(text) {
 }
 function assertCardWithinLimits(card, limits) {
     let elementCount = 0;
+    let tableCount = 0;
     const visit = (value, containerDepth) => {
         if (Array.isArray(value)) {
             for (const entry of value) {
@@ -417,6 +510,7 @@ function assertCardWithinLimits(card, limits) {
         let depth = containerDepth;
         if (typeof value.tag === "string") {
             elementCount += 1;
+            tableCount += value.tag === "table" ? 1 : 0;
             if (value.tag === "column_set" || value.tag === "form") {
                 depth += 1;
             }
@@ -427,6 +521,9 @@ function assertCardWithinLimits(card, limits) {
         }
     };
     visit(card.body, 0);
+    if (tableCount > MAX_TABLES) {
+        throw new Error(`Card has ${tableCount} tables; Lark allows ${MAX_TABLES}`);
+    }
     assertWithinLimit(limits, "maxCardElements", elementCount, `Card has ${elementCount} elements`);
     // Lark receives the card as a JSON string inside the request JSON, so measure it escaped.
     const bytes = new TextEncoder().encode(JSON.stringify(JSON.stringify(card))).length;

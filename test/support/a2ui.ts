@@ -95,6 +95,8 @@ export function buildFormValue(surface: SurfaceState): Props {
   const samples: Record<string, (element: LarkElement) => unknown> = {
     input: (element) => element.default_value ?? "7",
     select_static: (element) => (element.options as { value: string }[])[0]?.value,
+    select_person: () => "ou_a",
+    multi_select_person: () => ["ou_a", "ou_b"],
     multi_select_static: (element) => (element.options as { value: string }[]).map((o) => o.value),
     date_picker: () => "2026-05-07 +0800",
     picker_time: () => "09:30 +0800",

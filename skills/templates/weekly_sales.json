@@ -1,0 +1,170 @@
+{
+  "name": "weekly_sales",
+  "description": "每週一發送的業績週報：列出每位業務的業績、目標與達成率，並附上完整報表連結。",
+  "parameters": {
+    "weekRange": {
+      "type": "string",
+      "description": "統計期間，例如 12/22–12/28。"
+    },
+    "reps": {
+      "type": "array",
+      "description": "每位業務一列。",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sales": {
+            "type": "number",
+            "description": "業績金額。"
+          },
+          "target": {
+            "type": "number",
+            "description": "目標金額。"
+          },
+          "rate": {
+            "type": "object",
+            "description": "達成率。",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "顯示文字，例如 108%。"
+              },
+              "tone": {
+                "type": "string",
+                "description": "success 達標，warning 接近，danger 未達標。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "teamSales": {
+      "type": "string",
+      "description": "全組業績合計。"
+    },
+    "teamTarget": {
+      "type": "string",
+      "description": "全組目標合計。"
+    },
+    "teamRate": {
+      "type": "string",
+      "description": "全組達成率。"
+    },
+    "reportUrl": {
+      "type": "string",
+      "description": "完整報表的 https 連結。"
+    }
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Card",
+      "title": "業績週報",
+      "subtitle": {
+        "@call": "formatString",
+        "args": {
+          "value": "統計期間：${/weekRange}"
+        }
+      },
+      "tone": "info",
+      "children": ["team_total", "reps", "report_button"]
+    },
+    {
+      "id": "team_total",
+      "component": "Text",
+      "text": {
+        "@call": "formatString",
+        "args": {
+          "value": "**全組合計**　${/teamSales}／目標 ${/teamTarget}　達成率 **${/teamRate}**"
+        }
+      }
+    },
+    {
+      "id": "reps",
+      "component": "Table",
+      "columns": [
+        {
+          "name": "name",
+          "label": "業務"
+        },
+        {
+          "name": "sales",
+          "label": "業績",
+          "type": "number"
+        },
+        {
+          "name": "target",
+          "label": "目標",
+          "type": "number"
+        },
+        {
+          "name": "rate",
+          "label": "達成率",
+          "type": "tag"
+        }
+      ],
+      "rows": {
+        "@path": "/reps"
+      }
+    },
+    {
+      "id": "report_label",
+      "component": "Text",
+      "text": "查看完整報表"
+    },
+    {
+      "id": "report_button",
+      "component": "Button",
+      "child": "report_label",
+      "variant": "primary",
+      "action": {
+        "functionCall": {
+          "@call": "openUrl",
+          "args": {
+            "url": {
+              "@path": "/reportUrl"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "sampleData": {
+    "weekRange": "12/22–12/28",
+    "reps": [
+      {
+        "name": "業務甲",
+        "sales": 540000,
+        "target": 500000,
+        "rate": {
+          "text": "108%",
+          "tone": "success"
+        }
+      },
+      {
+        "name": "業務乙",
+        "sales": 430000,
+        "target": 500000,
+        "rate": {
+          "text": "86%",
+          "tone": "warning"
+        }
+      },
+      {
+        "name": "業務丙",
+        "sales": 310000,
+        "target": 500000,
+        "rate": {
+          "text": "62%",
+          "tone": "danger"
+        }
+      }
+    ],
+    "teamSales": "NT$1,280,000",
+    "teamTarget": "NT$1,500,000",
+    "teamRate": "85%",
+    "reportUrl": "https://example.com/reports/sales/2026-w52"
+  }
+}

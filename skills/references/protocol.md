@@ -40,17 +40,31 @@ properties. Containers refer to children by id. One component must have the id
 
 | Component | Properties (`*` required) |
 | --- | --- |
-| `Card` | `title*`, `subtitle`, `tone`, `children*`. Root only. |
+| `Card` | `title*`, `subtitle`, `tone`, `children*`. Can only be the `root`. |
 | `Text` | `text*`. Markdown works; HTML is shown literally. |
 | `Column` | `children*`, `gap` |
 | `Row` | `children*`, `gap`, `justify` |
 | `Box` | `children*`, `tone`, `padding` |
 | `Divider` | |
+| `Table` | `columns*`, `rows*` |
 | `Button` | `child*` (id of a `Text`), `action*`, `variant` |
 | `Form` | `children*`, `submit*` (id of a `Button`) |
 | `TextField` | `label*`, `value*`, `variant`, `placeholder`, `required`, `maxLength` |
 | `ChoicePicker` | `label*`, `value*`, `options*`, `variant`, `required` |
 | `DateTimeInput` | `label*`, `value*`, `enableDate`, `enableTime`, `required` |
+| `PersonPicker` | `label*`, `value*`, `people`, `variant`, `required` |
+
+Fixed choices, which cannot be bound to data:
+
+- `tone`: `neutral`, `info`, `success`, `warning`, `danger`
+- `justify`: `start`, `center`, `end`
+- `Button.variant`: `default`, `primary`, `danger`
+- `TextField.variant`: `shortText`, `longText`, `number`, `email`, `obscured`
+- `ChoicePicker.variant` and `PersonPicker.variant`: `mutuallyExclusive` (one
+  answer) or `multipleSelection`
+
+There is no component for uploading files or photos. Offer a text field for a
+link instead, and tell the person.
 
 ## Data
 
@@ -80,6 +94,31 @@ path. Inside it, paths without a leading `/` read the current item.
   }
 ]
 ```
+
+## Tables
+
+Use a `Table` to compare several values per item. It reads each row directly, so
+it needs no child components and stays small for long lists.
+
+```json
+{
+  "id": "reps",
+  "component": "Table",
+  "columns": [
+    { "name": "name", "label": "Name" },
+    { "name": "amount", "label": "Amount", "type": "number" },
+    { "name": "rate", "label": "Rate", "type": "tag" }
+  ],
+  "rows": { "@path": "/reps" }
+}
+```
+
+- `text` columns show plain text without Markdown.
+- `number` columns need numbers and add thousands separators. Use `text` for
+  years and values with a unit.
+- `tag` cells are a string or `{ "text": "76%", "tone": "danger" }`. This is the
+  only color that data can control.
+- A table cannot be in a `Form`. A card holds five tables.
 
 ## Buttons
 
@@ -138,7 +177,14 @@ answers are not sent. Buttons outside the form cannot read them.
   local time without an offset, such as `2026-05-07 09:30`.
 - `ChoicePicker` answers are always lists. Its `options` are a list of
   `{ "label", "value" }`, or a path to one.
-- `DateTimeInput` answers look like `2026-05-07 09:30 +0800`.
+- `DateTimeInput` answers look like `2026-05-07 09:30 +0800`, or
+  `2026-05-07 +0800` and `09:30 +0800` for only a date or a time.
+- `PersonPicker` answers are always lists of Lark `open_id`s. People can choose
+  anyone in the chat unless `people` points to a list of `open_id`s.
+- Optional fields left empty are sent as `""`, or `[]` for the two pickers.
+- `Row` works inside a form, for example to put two times side by side.
+- A card cannot compare answers, such as an end time after a start time. The
+  host must check that.
 - Do not list the submit button in `children`, and do not put other buttons in
   the form. Place them after it.
 
@@ -146,4 +192,5 @@ answers are not sent. Buttons outside the form cannot read them.
 
 A card holds 200 elements, five nested containers, and 30 KB. A list row with a
 button uses about six elements, so keep lists to about 30 rows.
-Only `Text` and `Divider` can be used in more than one place.
+Except for `Text` and `Divider`, list each component in only one `children`.
+Repeating a list item does not count.

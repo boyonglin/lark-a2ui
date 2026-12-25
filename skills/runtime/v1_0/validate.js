@@ -1,10 +1,12 @@
-import { getComponentSpec, LARK_CARD_CATALOG_ID } from "./catalog.js";
+import { getComponentSpec, LARK_CARD_CATALOG_ID, TABLE_COLUMN_TYPES } from "./catalog.js";
 import { isBinding, parseFormatString } from "./expression.js";
 import { isRecord, isUnsafeKey } from "./json.js";
 import { MAX_DATA_DEPTH } from "./limits.js";
 import { renderSurface } from "./render.js";
 import { SurfaceStore } from "./surface.js";
 import { PROTOCOL_VERSION } from "./types.js";
+/** Lark hides columns after the 50th. */
+const MAX_TABLE_COLUMNS = 50;
 const IDENTIFIER = /^[\p{XID_Start}_][\p{XID_Continue}]*$/u;
 /**
  * Validates messages by structure first, then by rendering every surface they
@@ -221,6 +223,7 @@ function checkProp(prop, value, path, report) {
             checkDynamicString(value, path, report);
             return;
         case "inputBinding":
+        case "listBinding":
             checkBinding(value, path, report);
             return;
         case "componentId":
@@ -231,6 +234,9 @@ function checkProp(prop, value, path, report) {
             return;
         case "options":
             checkOptions(value, path, report);
+            return;
+        case "columns":
+            checkColumns(value, path, report);
             return;
         case "action":
             checkAction(value, path, report);
@@ -312,6 +318,31 @@ const checkOptions = (value, path, report) => {
             label: { check: checkDynamicString, required: true },
             value: { check: checkString, required: true },
         }, report);
+    }
+};
+const checkColumnType = (value, path, report) => {
+    if (!TABLE_COLUMN_TYPES.includes(value)) {
+        report(path, `Expected one of: ${TABLE_COLUMN_TYPES.join(", ")}`);
+    }
+};
+const checkColumns = (value, path, report) => {
+    if (!Array.isArray(value) || value.length === 0 || value.length > MAX_TABLE_COLUMNS) {
+        report(path, `Expected 1 to ${MAX_TABLE_COLUMNS} columns`);
+        return;
+    }
+    const names = new Set();
+    for (const [index, column] of value.entries()) {
+        checkFields(column, `${path}/${index}`, {
+            name: { check: checkIdentifier, required: true },
+            label: { check: checkDynamicString, required: true },
+            type: { check: checkColumnType },
+        }, report);
+        if (isRecord(column)) {
+            if (names.has(column.name)) {
+                report(`${path}/${index}/name`, `Duplicate column '${String(column.name)}'`);
+            }
+            names.add(column.name);
+        }
     }
 };
 const checkAction = (value, path, report) => {

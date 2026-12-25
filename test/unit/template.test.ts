@@ -55,9 +55,9 @@ function open(source: CardTemplate, surfaceId: string, data: Record<string, unkn
 describe("shipped templates", () => {
   test.each(shipped)("$name is valid and every button works", (source) => {
     assert.deepEqual(validateTemplate(source).issues, []);
-    const names = renderSurface(open(source, "s", source.sampleData)).callbackBindings;
-    assert.ok(names.length > 0);
-    for (const { instanceId } of names) {
+    const { card, callbackBindings } = renderSurface(open(source, "s", source.sampleData));
+    assert.ok(listElements(card).some(({ tag }) => tag === "button"));
+    for (const { instanceId } of callbackBindings) {
       const surface = open(source, "s", source.sampleData);
       const values = { ...buildFormValue(surface), email: "a@b.co" };
       const { action } = click(surface, instanceId, values);
