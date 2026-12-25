@@ -68,4 +68,5 @@ See [AGENTS.md](AGENTS.md).
 
 ## License
 
-MIT
+MIT. Based on
+[danielwpz/lark-a2ui-renderer](https://github.com/danielwpz/lark-a2ui-renderer).
