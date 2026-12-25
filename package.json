@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "description": "Reusable Feishu/Lark card templates that AI agents write with A2UI v1.0 components.",
   "license": "MIT",
+  "private": true,
   "type": "module",
   "packageManager": "pnpm@10.15.0",
   "repository": {
@@ -41,7 +42,8 @@
       "import": "./dist/v1_0/index.js"
     },
     "./catalogs/lark-card/v1_0/catalog.json": "./catalogs/lark-card/v1_0/catalog.json",
-    "./schemas/*": "./schemas/*"
+    "./schemas/*": "./schemas/*",
+    "./skills/*": "./skills/*"
   },
   "sideEffects": false,
   "engines": {

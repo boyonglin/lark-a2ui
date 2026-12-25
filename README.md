@@ -12,14 +12,14 @@ official A2UI renderer and supports a subset of the protocol; see
 ## Install
 
 ```bash
-npm install lark-a2ui
+npm install https://github.com/boyonglin/lark-a2ui/releases/download/v0.2.0/lark-a2ui-0.2.0.tgz
 ```
 
-Requires Node.js 20 or later, or Cloudflare Workers.
+The package is not on npm. Requires Node.js 20 or later, or Cloudflare Workers.
 
 ## Make A Card With An Agent
 
-Give your agent the skill in [`skills/`](skills/SKILL.md), which the npm package
+Give your agent the skill in [`skills/`](skills/SKILL.md), which the package
 also includes. The folder works on its own and needs only Node.js. Then ask for
 what you need:
 
