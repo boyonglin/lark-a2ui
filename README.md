@@ -12,7 +12,7 @@ official A2UI renderer and supports a subset of the protocol; see
 ## Install
 
 ```bash
-npm install https://github.com/boyonglin/lark-a2ui/releases/download/v0.2.1/lark-a2ui-0.2.1.tgz
+npm install https://github.com/boyonglin/lark-a2ui/releases/download/v0.2.2/lark-a2ui-0.2.2.tgz
 ```
 
 The package is not on npm. Requires Node.js 20 or later, or Cloudflare Workers.
