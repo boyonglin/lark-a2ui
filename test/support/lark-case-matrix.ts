@@ -105,6 +105,40 @@ const listCases: LarkMatrixCase[] = [
   },
 ];
 
+const sales = {
+  rows: [
+    { name: "Alex", amount: 120000, rate: { text: "108%", tone: "success" } },
+    { name: "Sam", amount: 76000, rate: { text: "76%", tone: "danger" } },
+    { name: "Kim", rate: "New" },
+  ],
+};
+const salesTable = (id: string) =>
+  component("Table", id, {
+    columns: [
+      { name: "name", label: "Name" },
+      { name: "amount", label: "Amount", type: "number" },
+      { name: "rate", label: "Rate", type: "tag" },
+    ],
+    rows: { "@path": "/rows" },
+  });
+
+const tableCases: LarkMatrixCase[] = [
+  { id: "table", components: [salesTable("root")], data: sales },
+  { id: "table_empty", components: stack(text("a"), salesTable("t")), data: { rows: [] } },
+  {
+    id: "table_in_card",
+    components: [
+      component("Card", "root", { title: "Sales", children: ["wrap", "more"] }),
+      column("wrap", ["a", "t"], { gap: 8 }),
+      text("a"),
+      salesTable("t"),
+      label,
+      button("more"),
+    ],
+    data: sales,
+  },
+];
+
 const buttonCases: LarkMatrixCase[] = [
   ...["default", "primary", "danger"].map((variant) => ({
     id: `button_${variant}`,
@@ -194,6 +228,16 @@ const inputCases: LarkMatrixCase[] = [
       data: { form: { value } },
     },
   ]),
+  { id: "person_single", components: inForm(field("PersonPicker", "value")) },
+  {
+    id: "person_multiple",
+    components: inForm(field("PersonPicker", "value", { variant: "multipleSelection" })),
+  },
+  {
+    id: "person_offered_initial",
+    components: inForm(field("PersonPicker", "value", { people: { "@path": "/people" } })),
+    data: { people: ["ou_a", "ou_b"], form: { value: ["ou_b"] } },
+  },
   {
     id: "form_all_inputs",
     components: inForm(
@@ -231,6 +275,7 @@ const inputCases: LarkMatrixCase[] = [
 export const larkCaseMatrix: LarkMatrixCase[] = [
   ...layoutCases,
   ...listCases,
+  ...tableCases,
   ...buttonCases,
   ...inputCases,
 ];

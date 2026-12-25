@@ -1,6 +1,6 @@
 import { isInputComponent, LARK_CARD_CATALOG_ID } from "./catalog.js";
 import { ROOT_SCOPE, readPaths, resolvePath } from "./expression.js";
-import { isRecord } from "./json.js";
+import { getJsonPointer, isRecord } from "./json.js";
 import { MAX_DATA_DEPTH, resolveLimits } from "./limits.js";
 import { SurfaceStore } from "./surface.js";
 import { expandSurface, walkInstances } from "./tree.js";
@@ -98,8 +98,15 @@ function checkAllRendered(message, options, report) {
     store.applyMessages(message);
     const rendered = new Set();
     const root = expandSurface(store.getSurface(surfaceId), resolveLimits(options.limits));
-    for (const { component } of walkInstances(root)) {
+    for (const { component, scope } of walkInstances(root)) {
         rendered.add(component.id).add(component.child);
+        if (component.component === "Table") {
+            const { "@path": path } = component.rows;
+            const rows = getJsonPointer(message.createSurface.dataModel, resolvePath(path, scope));
+            if (Array.isArray(rows) && rows.length === 0) {
+                report("/sampleData", `Table '${component.id}' needs at least one sample row`);
+            }
+        }
     }
     for (const [index, { id }] of components.entries()) {
         if (!rendered.has(id)) {

@@ -1,0 +1,230 @@
+{
+  "name": "room_booking",
+  "description": "會議室預約：填寫會議主題、會議室、日期、起訖時間、人數與設備需求，送出預約申請。",
+  "parameters": {
+    "requestId": {
+      "type": "string",
+      "description": "這張預約卡的編號，送出時一併回傳。"
+    },
+    "rooms": {
+      "type": "array",
+      "description": "可以預約的會議室；label 建議寫上可容納人數。",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notice": {
+      "type": "string",
+      "required": false,
+      "description": "預約注意事項。"
+    }
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Card",
+      "title": "會議室預約",
+      "subtitle": {
+        "@path": "/notice"
+      },
+      "tone": "info",
+      "children": ["booking_form"]
+    },
+    {
+      "id": "booking_form",
+      "component": "Form",
+      "children": [
+        "topic",
+        "room",
+        "date",
+        "time_row",
+        "attendees",
+        "participants",
+        "equipment",
+        "note"
+      ],
+      "submit": "submit"
+    },
+    {
+      "id": "topic",
+      "component": "TextField",
+      "label": "會議主題",
+      "value": {
+        "@path": "/form/topic"
+      },
+      "maxLength": 100,
+      "required": true
+    },
+    {
+      "id": "room",
+      "component": "ChoicePicker",
+      "label": "會議室",
+      "value": {
+        "@path": "/form/room"
+      },
+      "options": {
+        "@path": "/rooms"
+      },
+      "required": true
+    },
+    {
+      "id": "date",
+      "component": "DateTimeInput",
+      "label": "日期",
+      "value": {
+        "@path": "/form/date"
+      },
+      "required": true
+    },
+    {
+      "id": "time_row",
+      "component": "Row",
+      "gap": 8,
+      "children": ["start", "end"]
+    },
+    {
+      "id": "start",
+      "component": "DateTimeInput",
+      "label": "開始時間",
+      "value": {
+        "@path": "/form/start"
+      },
+      "enableDate": false,
+      "enableTime": true,
+      "required": true
+    },
+    {
+      "id": "end",
+      "component": "DateTimeInput",
+      "label": "結束時間",
+      "value": {
+        "@path": "/form/end"
+      },
+      "enableDate": false,
+      "enableTime": true,
+      "required": true
+    },
+    {
+      "id": "attendees",
+      "component": "TextField",
+      "label": "與會人數",
+      "value": {
+        "@path": "/form/attendees"
+      },
+      "variant": "number",
+      "required": true
+    },
+    {
+      "id": "participants",
+      "component": "PersonPicker",
+      "label": "與會同仁",
+      "value": {
+        "@path": "/form/participants"
+      },
+      "variant": "multipleSelection"
+    },
+    {
+      "id": "equipment",
+      "component": "ChoicePicker",
+      "label": "設備需求（可複選）",
+      "value": {
+        "@path": "/form/equipment"
+      },
+      "variant": "multipleSelection",
+      "options": [
+        {
+          "label": "投影機／螢幕",
+          "value": "display"
+        },
+        {
+          "label": "視訊會議設備",
+          "value": "video"
+        },
+        {
+          "label": "白板",
+          "value": "whiteboard"
+        }
+      ]
+    },
+    {
+      "id": "note",
+      "component": "TextField",
+      "label": "備註",
+      "value": {
+        "@path": "/form/note"
+      },
+      "variant": "longText",
+      "maxLength": 300
+    },
+    {
+      "id": "submit_label",
+      "component": "Text",
+      "text": "送出預約"
+    },
+    {
+      "id": "submit",
+      "component": "Button",
+      "child": "submit_label",
+      "variant": "primary",
+      "action": {
+        "event": {
+          "name": "book_meeting_room",
+          "context": {
+            "requestId": {
+              "@path": "/requestId"
+            },
+            "topic": {
+              "@path": "/form/topic"
+            },
+            "room": {
+              "@path": "/form/room"
+            },
+            "date": {
+              "@path": "/form/date"
+            },
+            "start": {
+              "@path": "/form/start"
+            },
+            "end": {
+              "@path": "/form/end"
+            },
+            "attendees": {
+              "@path": "/form/attendees"
+            },
+            "equipment": {
+              "@path": "/form/equipment"
+            },
+            "note": {
+              "@path": "/form/note"
+            },
+            "participants": {
+              "@path": "/form/participants"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "sampleData": {
+    "requestId": "ROOM-001",
+    "rooms": [
+      {
+        "label": "大會議室（12 人）",
+        "value": "room_large"
+      },
+      {
+        "label": "小會議室（6 人）",
+        "value": "room_small"
+      }
+    ],
+    "notice": "送出後需經確認，預約才算成立。"
+  }
+}

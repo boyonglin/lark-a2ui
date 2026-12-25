@@ -20,7 +20,9 @@ is described in
 | `TextField` | `input` |
 | `ChoicePicker` | `select_static` or `multi_select_static` |
 | `DateTimeInput` | `date_picker`, `picker_time`, or `picker_datetime` |
+| `PersonPicker` | `select_person` or `multi_select_person` |
+| `Table` | `table` |
 
-Lark accepts a form only at the top level of the card. `Column`, `Row`, and `Box`
-containers around a `Form` are therefore dropped, and their children are placed
-one below another.
+Lark accepts forms and tables only at the top level of the card. `Column`, `Row`,
+and `Box` containers around a `Form` or `Table` are therefore dropped, and their
+children are placed one below another.

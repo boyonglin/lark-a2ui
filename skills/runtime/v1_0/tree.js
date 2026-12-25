@@ -99,6 +99,9 @@ function assertPlacement({ id, component: type }, { parentType, form }) {
     if (form === "field" && type === "Button") {
         throw new Error(`Button '${id}' cannot be in Form.children; use Form.submit`);
     }
+    if (form !== "outside" && type === "Table") {
+        throw new Error(`Table '${id}' cannot be inside a Form`);
+    }
     if (form !== "outside" && type === "Form") {
         throw new Error(`Form '${id}' cannot be nested inside another Form`);
     }

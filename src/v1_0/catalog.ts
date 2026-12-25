@@ -10,6 +10,8 @@ export type PropKind =
   | "componentId"
   | "childList"
   | "options"
+  | "listBinding"
+  | "columns"
   | "action"
   | "integer"
   | "boolean"
@@ -30,7 +32,8 @@ export interface ComponentSpec {
   allowedParents?: readonly string[];
 }
 
-const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
+export const TABLE_COLUMN_TYPES = ["text", "number", "tag"] as const;
+export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 
 const children: PropSpec = {
   kind: "childList",
@@ -109,6 +112,23 @@ export const LARK_CARD_COMPONENTS = {
     },
   },
   Divider: { description: "Horizontal line.", props: {} },
+  Table: {
+    description:
+      "Table with one row for each item of a list. Shows 10 rows per page. Cannot be in a Form.",
+    props: {
+      columns: {
+        kind: "columns",
+        required: true,
+        description:
+          "Columns as {name, label, type}. name is the property to read from each row. type is text (default), number (right-aligned, needs numbers), or tag (colored label; the cell is a string or {text, tone}).",
+      },
+      rows: {
+        kind: "listBinding",
+        required: true,
+        description: "Binding to the list of rows. Each row is an object.",
+      },
+    },
+  },
   Button: {
     description:
       "Button that sends an event or opens a link. Inside a Form, only Form.submit may be a Button.",
@@ -197,6 +217,28 @@ export const LARK_CARD_COMPONENTS = {
       required,
     },
   },
+  PersonPicker: {
+    description: "Picker for one or more people. Must be inside a Form.",
+    props: {
+      label,
+      value: {
+        kind: "inputBinding",
+        required: true,
+        description: "Where the selected Lark open_ids are stored. Always a list of strings.",
+      },
+      people: {
+        kind: "listBinding",
+        description:
+          "Binding to a list of open_ids to choose from. Everyone in the chat if omitted.",
+      },
+      variant: {
+        kind: "enum",
+        values: ["mutuallyExclusive", "multipleSelection"],
+        description: "One person or several. Defaults to mutuallyExclusive.",
+      },
+      required,
+    },
+  },
 } as const satisfies Record<string, ComponentSpec>;
 
 export type LarkCardComponentType = keyof typeof LARK_CARD_COMPONENTS;
@@ -211,8 +253,10 @@ export function getComponentSpec(type: string): ComponentSpec | undefined {
     : undefined;
 }
 
+const INPUT_TYPES = new Set(["TextField", "ChoicePicker", "DateTimeInput", "PersonPicker"]);
+
 export function isInputComponent(type: string): boolean {
-  return type === "TextField" || type === "ChoicePicker" || type === "DateTimeInput";
+  return INPUT_TYPES.has(type);
 }
 
 /** Builds the A2UI v1.0 catalog document for this renderer. */
@@ -301,6 +345,7 @@ function propSchema(prop: PropSpec): Record<string, unknown> {
     case "dynamicString":
       return { $ref: `${COMMON}/DynamicString`, description };
     case "inputBinding":
+    case "listBinding":
       return { $ref: `${COMMON}/DataBinding`, description };
     case "componentId":
       return { $ref: `${COMMON}/Child`, description };
@@ -327,6 +372,23 @@ function propSchema(prop: PropSpec): Record<string, unknown> {
           },
           { $ref: `${COMMON}/DataBinding` },
         ],
+      };
+    case "columns":
+      return {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        description,
+        items: {
+          type: "object",
+          properties: {
+            name: { type: "string", minLength: 1 },
+            label: { $ref: `${COMMON}/DynamicString` },
+            type: { type: "string", enum: TABLE_COLUMN_TYPES },
+          },
+          required: ["name", "label"],
+          additionalProperties: false,
+        },
       };
     case "integer":
       return { type: "integer", minimum: prop.minimum, maximum: prop.maximum, description };

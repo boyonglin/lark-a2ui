@@ -1,6 +1,6 @@
-import { isInputComponent } from "./catalog.js";
+import { isInputComponent, TONES } from "./catalog.js";
 import { readPaths, resolvePath, resolveText, resolveValue } from "./expression.js";
-import { readOptions, readPickerMode } from "./form-values.js";
+import { readOptions, readPeople, readPickerMode } from "./form-values.js";
 import { getJsonPointer, isRecord } from "./json.js";
 import type { RenderLimits } from "./limits.js";
 import { assertWithinLimit, resolveLimits } from "./limits.js";
@@ -37,6 +37,17 @@ const BOX_BACKGROUNDS: Record<string, string> = {
   warning: "orange-50",
   danger: "red-50",
 };
+/** Names from Lark's tag palette. */
+const TAG_COLORS = new Map<unknown, string>([
+  ["neutral", "neutral"],
+  ["info", "blue"],
+  ["success", "green"],
+  ["warning", "orange"],
+  ["danger", "red"],
+]);
+/** Lark shows at most 10 table rows per page and 5 tables per card. */
+const TABLE_PAGE_SIZE = 10;
+const MAX_TABLES = 5;
 /** Lark limits placeholder text to 100 characters. */
 const MAX_PLACEHOLDER_LENGTH = 100;
 
@@ -82,6 +93,8 @@ function renderInstance(context: RenderContext, instance: ComponentInstance): La
       ];
     case "Divider":
       return [{ tag: "hr" }];
+    case "Table":
+      return [renderTable(context, instance)];
     case "Column":
       return component.gap === undefined
         ? renderChildren(context, instance)
@@ -104,6 +117,8 @@ function renderInstance(context: RenderContext, instance: ComponentInstance): La
       return [renderTextField(context, instance)];
     case "ChoicePicker":
       return [renderLabel(context, instance), renderChoicePicker(context, instance)];
+    case "PersonPicker":
+      return [renderLabel(context, instance), renderPersonPicker(context, instance)];
     case "DateTimeInput":
       return [renderLabel(context, instance), renderDateTimeInput(context, instance)];
     default:
@@ -140,7 +155,7 @@ function renderContainer(
   instance: ComponentInstance,
   column: LarkElement,
 ): LarkElement[] {
-  if (containsForm(instance)) {
+  if (containsTopLevelElement(instance)) {
     return renderChildren(context, instance);
   }
   return [
@@ -162,7 +177,7 @@ function renderContainer(
 }
 
 function renderRow(context: RenderContext, instance: ComponentInstance): LarkElement[] {
-  if (containsForm(instance)) {
+  if (containsTopLevelElement(instance)) {
     return renderChildren(context, instance);
   }
   const { justify, gap } = instance.component;
@@ -182,14 +197,100 @@ function renderRow(context: RenderContext, instance: ComponentInstance): LarkEle
   ];
 }
 
-/** Lark only accepts a form at the top level of the card, so its containers are dropped. */
-function containsForm(instance: ComponentInstance): boolean {
+/** Lark only accepts forms and tables at the top level, so their containers are dropped. */
+function containsTopLevelElement(instance: ComponentInstance): boolean {
   for (const { component } of walkInstances(instance)) {
-    if (component.component === "Form") {
+    if (component.component === "Form" || component.component === "Table") {
       return true;
     }
   }
   return false;
+}
+
+interface TableColumn {
+  name: string;
+  label: unknown;
+  type?: "text" | "number" | "tag";
+}
+
+function renderTable(context: RenderContext, table: ComponentInstance): LarkElement {
+  const { id } = table.component;
+  const columns = table.component.columns as TableColumn[];
+  const path = (table.component.rows as { "@path": string })["@path"];
+  const rows = getJsonPointer(context.surface.dataModel, resolvePath(path, table.scope));
+  if (rows === undefined) {
+    context.warnings.push({
+      code: "UNRESOLVED_BINDING",
+      componentId: id,
+      message: `No list at '${path}'`,
+    });
+  }
+  // Deleting a list item from the data model leaves null in its place.
+  const items: unknown = Array.isArray(rows) ? rows.filter((row) => row !== null) : (rows ?? []);
+  if (!Array.isArray(items) || !items.every(isRecord)) {
+    throw new Error(`Table '${id}' rows must be a list of objects`);
+  }
+  for (const { name } of columns) {
+    if (items.length > 0 && !items.some((row) => Object.hasOwn(row, name))) {
+      context.warnings.push({
+        code: "UNRESOLVED_BINDING",
+        componentId: id,
+        message: `No row at '${path}' has '${name}'`,
+      });
+    }
+  }
+  return {
+    tag: "table",
+    page_size: TABLE_PAGE_SIZE,
+    row_height: "auto",
+    row_max_height: "999px",
+    header_style: { background_style: "grey", bold: true },
+    columns: columns.map(({ name, label, type }) => ({
+      name,
+      display_name: readText(context, table, label),
+      data_type: type === "tag" ? "options" : (type ?? "text"),
+      ...(type === "number" ? { format: { separator: true } } : {}),
+    })),
+    rows: items.map((row) =>
+      Object.fromEntries(
+        columns.flatMap((column) => {
+          const value = Object.hasOwn(row, column.name) ? row[column.name] : undefined;
+          return value == null || value === ""
+            ? []
+            : [[column.name, renderCell(context, id, column, value)]];
+        }),
+      ),
+    ),
+  };
+}
+
+function renderCell(
+  context: RenderContext,
+  tableId: string,
+  { name, type }: TableColumn,
+  value: unknown,
+): unknown {
+  if (type === "number") {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new Error(`Table '${tableId}' column '${name}' needs numbers`);
+    }
+    return value;
+  }
+  const { text, tone } =
+    type === "tag" && isRecord(value) ? value : { text: value, tone: undefined };
+  if (typeof text === "object" || text === undefined) {
+    throw new Error(`Table '${tableId}' column '${name}' needs text`);
+  }
+  const content = String(text);
+  assertWithinLimit(context.limits, "maxTextLength", content.length, "Text value is too long");
+  if (type !== "tag") {
+    return content;
+  }
+  const color = TAG_COLORS.get(tone ?? "neutral");
+  if (color === undefined) {
+    throw new Error(`Table '${tableId}' column '${name}' tone must be one of: ${TONES.join(", ")}`);
+  }
+  return [{ text: content, color }];
 }
 
 function renderForm(context: RenderContext, form: ComponentInstance): LarkElement {
@@ -387,6 +488,44 @@ function renderChoicePicker(context: RenderContext, picker: ComponentInstance): 
   };
 }
 
+function renderPersonPicker(context: RenderContext, picker: ComponentInstance): LarkElement {
+  const { label, variant, required } = picker.component;
+  const people = readPeople(picker.component, context.surface.dataModel, picker.scope);
+  assertWithinLimit(
+    context.limits,
+    "maxOptions",
+    people?.length ?? 0,
+    `PersonPicker '${picker.id}' has too many people`,
+  );
+  const value = readInitialValue(context, picker);
+  const selected = (Array.isArray(value) ? value : [value]).filter(
+    (id) => typeof id === "string" && id !== "" && (people === undefined || people.includes(id)),
+  );
+  const isMultiple = variant === "multipleSelection";
+  // Lark rejects the whole card when selected_values has no matching options.
+  const isRejected = isMultiple && people === undefined && selected.length > 0;
+  if (isRejected) {
+    context.warnings.push({
+      code: "SELECTION_NOT_SHOWN",
+      componentId: picker.component.id,
+      message: "Lark can only preselect several people when 'people' lists who can be chosen",
+    });
+  }
+  return {
+    tag: isMultiple ? "multi_select_person" : "select_person",
+    name: picker.id,
+    placeholder: placeholderText(readText(context, picker, label)),
+    ...(people === undefined ? {} : { options: people.map((id) => ({ value: id })) }),
+    ...(selected.length === 0 || isRejected
+      ? {}
+      : isMultiple
+        ? { selected_values: selected }
+        : { initial_option: selected[0] }),
+    required: required === true,
+    width: "fill",
+  };
+}
+
 function renderDateTimeInput(context: RenderContext, input: ComponentInstance): LarkElement {
   const value = String(readInitialValue(context, input) ?? "");
   const date = /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0];
@@ -474,6 +613,7 @@ function toMarkdown(text: string): string {
 
 function assertCardWithinLimits(card: LarkElement, limits: RenderLimits): void {
   let elementCount = 0;
+  let tableCount = 0;
   const visit = (value: unknown, containerDepth: number): void => {
     if (Array.isArray(value)) {
       for (const entry of value) {
@@ -487,16 +627,23 @@ function assertCardWithinLimits(card: LarkElement, limits: RenderLimits): void {
     let depth = containerDepth;
     if (typeof value.tag === "string") {
       elementCount += 1;
+      tableCount += value.tag === "table" ? 1 : 0;
       if (value.tag === "column_set" || value.tag === "form") {
         depth += 1;
       }
     }
     assertWithinLimit(limits, "maxContainerDepth", depth, "Card containers are nested too deeply");
-    for (const entry of Object.values(value)) {
-      visit(entry, depth);
+    for (const [key, entry] of Object.entries(value)) {
+      // Table rows hold data, not elements, and may have a property named "tag".
+      if (value.tag !== "table" || key !== "rows") {
+        visit(entry, depth);
+      }
     }
   };
   visit(card.body, 0);
+  if (tableCount > MAX_TABLES) {
+    throw new Error(`Card has ${tableCount} tables; Lark allows ${MAX_TABLES}`);
+  }
   assertWithinLimit(limits, "maxCardElements", elementCount, `Card has ${elementCount} elements`);
 
   // Lark receives the card as a JSON string inside the request JSON, so measure it escaped.
