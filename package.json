@@ -1,5 +1,5 @@
 {
-  "name": "lark-a2ui-renderer",
+  "name": "lark-a2ui",
   "version": "0.2.0",
   "description": "Render a constrained A2UI v1.0 subset into Feishu/Lark interactive card JSON.",
   "license": "MIT",
