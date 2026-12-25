@@ -1,6 +1,6 @@
 {
   "name": "lark-a2ui",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Reusable Feishu/Lark card templates that AI agents write with A2UI v1.0 components.",
   "license": "MIT",
   "private": true,

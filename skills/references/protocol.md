@@ -76,7 +76,7 @@ Any text property accepts one of:
   `{ "@call": "formatString", "args": { "value": "${/employee} asks for ${/days} days" } }`
 
 Paths that start with `/` begin at the template's data. `${...}` accepts a path
-or `@index(offset: 1)` only; it cannot calculate or format dates. Pass values
+or `@index(offset: 1)` only; it cannot calculate, count a list, or format dates. Pass values
 that are ready to show.
 
 ## Lists
