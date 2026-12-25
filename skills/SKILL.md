@@ -21,11 +21,15 @@ Run commands from this skill's directory.
    examples to start from.
 2. **Separate what changes from what stays.** Everything that differs between
    uses, such as names, dates, and list items, becomes a parameter. Fixed
-   wording stays in the components. Ask the person only when you cannot tell
+   wording stays in the components. Parameters are only what the sender already
+   knows. Anything readers should fill in or choose is a form field, not a
+   parameter. Ask the person only when you cannot tell
    what the card is for or what should happen when a button is clicked.
 3. **Write the template** as described in
-   [references/protocol.md](references/protocol.md). Use the person's language
-   for all visible text. `node scripts/a2ui.js catalog` prints every component
+   [references/protocol.md](references/protocol.md). Write everything readers see
+   in the language of the request, even if the examples use another one. Include
+   only what was asked for: do not carry over links or fields from an example.
+   `node scripts/a2ui.js catalog` prints every component
    and property.
 4. **Check it.** `node scripts/a2ui.js check <file>` reports each problem with
    its path. Fix all of them and check again until it passes. Never hand over a
