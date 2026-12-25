@@ -8,6 +8,7 @@ import { PROTOCOL_VERSION } from "./types.js";
 import { checkComponents, checkData, formatValidationIssues, isIdentifier, validateA2uiMessages, } from "./validate.js";
 const PARAMETER_TYPES = ["string", "number", "boolean", "array", "object"];
 const TEMPLATE_KEYS = ["name", "description", "parameters", "components", "sampleData"];
+const TEXT_PROPERTIES = ["title", "subtitle", "text", "label", "placeholder"];
 const PARAMETER_KEYS = ["type", "description", "required", "items", "properties"];
 /** Checks a template before it is saved, including a trial render with its sample data. */
 export function validateTemplate(input, options = {}) {
@@ -91,22 +92,34 @@ function omitOptional(spec, value) {
         .filter(([, property]) => property.required !== false)
         .map(([name, property]) => [name, omitOptional(property, value[name])]));
 }
-/** Finds components nothing refers to, and list items that empty sample data left untested. */
+/** Finds lists shown as text, components nothing refers to, and list items that empty sample data left untested. */
 function checkAllRendered(message, options, report) {
     const { surfaceId, components = [] } = message.createSurface;
     const store = new SurfaceStore();
     store.applyMessages(message);
     const rendered = new Set();
+    const unreadable = new Set();
     const root = expandSurface(store.getSurface(surfaceId), resolveLimits(options.limits));
     for (const { component, scope } of walkInstances(root)) {
         rendered.add(component.id).add(component.child);
+        const { dataModel } = message.createSurface;
+        for (const property of TEXT_PROPERTIES) {
+            for (const path of readPaths(component[property])) {
+                if (typeof (getJsonPointer(dataModel, resolvePath(path, scope)) ?? "") === "object") {
+                    unreadable.add(`Component '${component.id}' shows '${path}' as text, but it is not text`);
+                }
+            }
+        }
         if (component.component === "Table") {
             const { "@path": path } = component.rows;
-            const rows = getJsonPointer(message.createSurface.dataModel, resolvePath(path, scope));
+            const rows = getJsonPointer(dataModel, resolvePath(path, scope));
             if (Array.isArray(rows) && rows.length === 0) {
                 report("/sampleData", `Table '${component.id}' needs at least one sample row`);
             }
         }
+    }
+    for (const text of unreadable) {
+        report("/components", text);
     }
     for (const [index, { id }] of components.entries()) {
         if (!rendered.has(id)) {

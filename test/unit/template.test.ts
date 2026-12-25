@@ -67,6 +67,20 @@ describe("shipped templates", () => {
 });
 
 describe("reuse", () => {
+  test("rejects a list or object shown as text", () => {
+    const check = (value: string) =>
+      validateTemplate({
+        ...template,
+        components: template.components.map((entry) =>
+          entry.id === "note" ? text("note", { "@call": "formatString", args: { value } }) : entry,
+        ),
+      }).issues.map(({ message }) => message);
+    assert.deepEqual(check("${/note} ${/title}"), []);
+    assert.deepEqual(check("Total: ${/items}"), [
+      "Component 'note' shows '/items' as text, but it is not text",
+    ]);
+  });
+
   test("one template makes independent cards from different data", () => {
     const first = open(template, "s1", { title: "One", items: [{ id: "a" }, { id: "b" }] });
     const second = open(template, "s2", { title: "Two", items: [] });
