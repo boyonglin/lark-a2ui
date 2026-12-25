@@ -1,4 +1,4 @@
-# lark-a2ui-renderer
+# lark-a2ui
 
 Describe a card in plain words, let an AI agent build it, and reuse it in
 Feishu/Lark with different data.
@@ -34,7 +34,7 @@ import {
   normalizeCallback,
   renderSurface,
   SurfaceStore,
-} from "lark-a2ui-renderer";
+} from "lark-a2ui";
 
 const store = new SurfaceStore();
 store.applyMessages(instantiateTemplate(template, { surfaceId: "request_42", data }));

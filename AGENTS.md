@@ -1,4 +1,4 @@
-# lark-a2ui-renderer Agent Guide
+# lark-a2ui Agent Guide
 
 Standalone TypeScript package that lets an agent turn a person's request into a
 reusable Feishu/Lark card, using A2UI v1.0.
