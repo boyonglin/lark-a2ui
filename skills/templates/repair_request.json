@@ -1,0 +1,220 @@
+{
+  "name": "repair_request",
+  "description": "讓同事填寫設備報修單：故障地點、設備名稱、緊急程度、故障說明、選填照片連結，送出給受理單位。",
+  "parameters": {
+    "repairTeam": {
+      "type": "string",
+      "description": "受理報修的單位名稱，例如總務組。"
+    },
+    "locations": {
+      "type": "array",
+      "description": "可選擇的故障地點。",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "root",
+      "component": "Card",
+      "title": "設備報修單",
+      "subtitle": {
+        "@call": "formatString",
+        "args": {
+          "value": "受理單位：${/repairTeam}"
+        }
+      },
+      "tone": "warning",
+      "children": ["notice", "repair_form"]
+    },
+    {
+      "id": "notice",
+      "component": "Box",
+      "tone": "neutral",
+      "padding": 12,
+      "children": ["hint"]
+    },
+    {
+      "id": "hint",
+      "component": "Text",
+      "text": "緊急程度請依實際影響選擇。若有危及人身安全的狀況，請先撥打緊急電話，再送出本單。"
+    },
+    {
+      "id": "repair_form",
+      "component": "Form",
+      "children": [
+        "location",
+        "equipment",
+        "urgency",
+        "description",
+        "photo_link",
+        "reporter",
+        "contact"
+      ],
+      "submit": "submit"
+    },
+    {
+      "id": "location",
+      "component": "ChoicePicker",
+      "label": "故障地點",
+      "value": {
+        "@path": "/form/location"
+      },
+      "options": {
+        "@path": "/locations"
+      },
+      "variant": "mutuallyExclusive",
+      "required": true
+    },
+    {
+      "id": "equipment",
+      "component": "TextField",
+      "label": "設備名稱",
+      "value": {
+        "@path": "/form/equipment"
+      },
+      "placeholder": "例如：冷氣、印表機、門禁讀卡機",
+      "variant": "shortText",
+      "maxLength": 60,
+      "required": true
+    },
+    {
+      "id": "urgency",
+      "component": "ChoicePicker",
+      "label": "緊急程度",
+      "value": {
+        "@path": "/form/urgency"
+      },
+      "options": [
+        {
+          "label": "一般：不影響工作，可排定時間處理",
+          "value": "normal"
+        },
+        {
+          "label": "緊急：影響個人或團隊工作",
+          "value": "urgent"
+        },
+        {
+          "label": "非常緊急：有安全疑慮或整區無法使用",
+          "value": "critical"
+        }
+      ],
+      "variant": "mutuallyExclusive",
+      "required": true
+    },
+    {
+      "id": "description",
+      "component": "TextField",
+      "label": "故障說明",
+      "value": {
+        "@path": "/form/description"
+      },
+      "placeholder": "請描述故障現象、發生時間與目前狀況",
+      "variant": "longText",
+      "maxLength": 500,
+      "required": true
+    },
+    {
+      "id": "photo_link",
+      "component": "TextField",
+      "label": "照片連結（選填）",
+      "value": {
+        "@path": "/form/photoLink"
+      },
+      "placeholder": "卡片無法直接附照片，請貼上雲端硬碟等可開啟的連結",
+      "variant": "shortText",
+      "maxLength": 500,
+      "required": false
+    },
+    {
+      "id": "reporter",
+      "component": "TextField",
+      "label": "報修人姓名",
+      "value": {
+        "@path": "/form/reporter"
+      },
+      "variant": "shortText",
+      "maxLength": 30,
+      "required": true
+    },
+    {
+      "id": "contact",
+      "component": "TextField",
+      "label": "聯絡分機或手機",
+      "value": {
+        "@path": "/form/contact"
+      },
+      "variant": "shortText",
+      "maxLength": 20,
+      "required": true
+    },
+    {
+      "id": "submit_label",
+      "component": "Text",
+      "text": "送出報修"
+    },
+    {
+      "id": "submit",
+      "component": "Button",
+      "child": "submit_label",
+      "variant": "primary",
+      "action": {
+        "event": {
+          "name": "submit_repair_request",
+          "context": {
+            "repairTeam": {
+              "@path": "/repairTeam"
+            },
+            "location": {
+              "@path": "/form/location"
+            },
+            "equipment": {
+              "@path": "/form/equipment"
+            },
+            "urgency": {
+              "@path": "/form/urgency"
+            },
+            "description": {
+              "@path": "/form/description"
+            },
+            "photoLink": {
+              "@path": "/form/photoLink"
+            },
+            "reporter": {
+              "@path": "/form/reporter"
+            },
+            "contact": {
+              "@path": "/form/contact"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "sampleData": {
+    "repairTeam": "總務組",
+    "locations": [
+      {
+        "label": "1F 大廳",
+        "value": "1f_lobby"
+      },
+      {
+        "label": "3F 會議室 A",
+        "value": "3f_meeting_a"
+      },
+      {
+        "label": "5F 辦公區",
+        "value": "5f_office"
+      }
+    ]
+  }
+}
