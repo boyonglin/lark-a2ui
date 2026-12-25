@@ -118,6 +118,7 @@ it needs no child components and stays small for long lists.
   years and values with a unit.
 - `tag` cells are a string or `{ "text": "76%", "tone": "danger" }`. This is the
   only color that data can control.
+- Keep cells short. Very long text is cut off.
 - A table cannot be in a `Form`. A card holds five tables.
 
 ## Buttons
@@ -180,7 +181,8 @@ answers are not sent. Buttons outside the form cannot read them.
 - `DateTimeInput` answers look like `2026-05-07 09:30 +0800`, or
   `2026-05-07 +0800` and `09:30 +0800` for only a date or a time.
 - `PersonPicker` answers are always lists of Lark `open_id`s. People can choose
-  anyone in the chat unless `people` points to a list of `open_id`s.
+  anyone in the chat unless `people` points to a list of `open_id`s. To prefill
+  several people, `people` is required.
 - Optional fields left empty are sent as `""`, or `[]` for the two pickers.
 - `Row` works inside a form, for example to put two times side by side.
 - A card cannot compare answers, such as an end time after a start time. The

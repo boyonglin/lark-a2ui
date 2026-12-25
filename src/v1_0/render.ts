@@ -224,13 +224,26 @@ function renderTable(context: RenderContext, table: ComponentInstance): LarkElem
       componentId: id,
       message: `No list at '${path}'`,
     });
-  } else if (!Array.isArray(rows) || !rows.every(isRecord)) {
+  }
+  // Deleting a list item from the data model leaves null in its place.
+  const items: unknown = Array.isArray(rows) ? rows.filter((row) => row !== null) : (rows ?? []);
+  if (!Array.isArray(items) || !items.every(isRecord)) {
     throw new Error(`Table '${id}' rows must be a list of objects`);
+  }
+  for (const { name } of columns) {
+    if (items.length > 0 && !items.some((row) => Object.hasOwn(row, name))) {
+      context.warnings.push({
+        code: "UNRESOLVED_BINDING",
+        componentId: id,
+        message: `No row at '${path}' has '${name}'`,
+      });
+    }
   }
   return {
     tag: "table",
     page_size: TABLE_PAGE_SIZE,
     row_height: "auto",
+    row_max_height: "999px",
     header_style: { background_style: "grey", bold: true },
     columns: columns.map(({ name, label, type }) => ({
       name,
@@ -238,7 +251,7 @@ function renderTable(context: RenderContext, table: ComponentInstance): LarkElem
       data_type: type === "tag" ? "options" : (type ?? "text"),
       ...(type === "number" ? { format: { separator: true } } : {}),
     })),
-    rows: ((rows ?? []) as Record<string, unknown>[]).map((row) =>
+    rows: items.map((row) =>
       Object.fromEntries(
         columns.flatMap((column) => {
           const value = Object.hasOwn(row, column.name) ? row[column.name] : undefined;
@@ -489,12 +502,21 @@ function renderPersonPicker(context: RenderContext, picker: ComponentInstance): 
     (id) => typeof id === "string" && id !== "" && (people === undefined || people.includes(id)),
   );
   const isMultiple = variant === "multipleSelection";
+  // Lark rejects the whole card when selected_values has no matching options.
+  const isRejected = isMultiple && people === undefined && selected.length > 0;
+  if (isRejected) {
+    context.warnings.push({
+      code: "SELECTION_NOT_SHOWN",
+      componentId: picker.component.id,
+      message: "Lark can only preselect several people when 'people' lists who can be chosen",
+    });
+  }
   return {
     tag: isMultiple ? "multi_select_person" : "select_person",
     name: picker.id,
     placeholder: placeholderText(readText(context, picker, label)),
     ...(people === undefined ? {} : { options: people.map((id) => ({ value: id })) }),
-    ...(selected.length === 0
+    ...(selected.length === 0 || isRejected
       ? {}
       : isMultiple
         ? { selected_values: selected }
@@ -611,8 +633,11 @@ function assertCardWithinLimits(card: LarkElement, limits: RenderLimits): void {
       }
     }
     assertWithinLimit(limits, "maxContainerDepth", depth, "Card containers are nested too deeply");
-    for (const entry of Object.values(value)) {
-      visit(entry, depth);
+    for (const [key, entry] of Object.entries(value)) {
+      // Table rows hold data, not elements, and may have a property named "tag".
+      if (value.tag !== "table" || key !== "rows") {
+        visit(entry, depth);
+      }
     }
   };
   visit(card.body, 0);

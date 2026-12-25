@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
-import { renderSurface } from "../../src/v1_0/index.js";
+import { renderSurface, SurfaceStore, validateTemplate } from "../../src/v1_0/index.js";
 import {
   button,
   click,
   column,
   component,
+  createSurface,
   field,
   findElement,
   form,
@@ -49,6 +50,44 @@ describe("Table", () => {
     [{ text: "x", tone: "toString" }, "tag", /tone must be one of/],
   ])("rejects cell %j in a %s column", (value, type, expected) => {
     assert.throws(() => renderRows(value, type), expected);
+  });
+
+  test("treats rows as data, even with a property named tag", () => {
+    const tags = component("Table", "root", {
+      columns: [{ name: "tag", label: "Tag" }],
+      rows: { "@path": "/rows" },
+    });
+    renderSurface(load([tags], { rows: Array(300).fill({ tag: "table" }) }));
+  });
+
+  test("skips rows deleted from the data model", () => {
+    const store = new SurfaceStore();
+    store.applyMessages(createSurface([table("root")], { rows: [{ a: "1" }, { a: "2" }] }));
+    store.applyMessages({
+      version: "1.0",
+      updateDataModel: { surfaceId: "s", path: "/rows/0", value: null },
+    });
+    assert.deepEqual(listElements(renderSurface(store.getSurface("s")).card)[0]?.rows, [
+      { a: "2" },
+    ]);
+  });
+
+  test("a template with a wrong column name or no sample row is rejected", () => {
+    const check = (rows: Props[]) =>
+      validateTemplate({
+        name: "t",
+        description: "d",
+        parameters: {
+          rows: {
+            type: "array",
+            items: { type: "object", properties: { b: { type: "string" } } },
+          },
+        },
+        components: [table("root")],
+        sampleData: { rows },
+      }).issues.map(({ message }) => message);
+    assert.deepEqual(check([{ b: "x" }]), ["No row at '/rows' has 'a'"]);
+    assert.deepEqual(check([]), ["Table 'root' needs at least one sample row"]);
   });
 
   test("rejects rows that are not a list of objects and warns when they are missing", () => {
@@ -131,6 +170,20 @@ describe("PersonPicker", () => {
         /needs a list of open_ids/,
       );
     }
+  });
+
+  test("does not preselect several people without a list, which Lark rejects", () => {
+    const render = (props: Props) => {
+      const { card, warnings } = renderSurface(
+        load(picker(props), { people: ["ou_a"], form: { who: ["ou_a"] } }),
+      );
+      const element = listElements(card).find(({ name }) => name === "who");
+      return [element?.selected_values ?? element?.initial_option, warnings.length];
+    };
+    const variant = "multipleSelection";
+    assert.deepEqual(render({ variant }), [undefined, 1]);
+    assert.deepEqual(render({ variant, ...offered }), [["ou_a"], 0]);
+    assert.deepEqual(render({}), ["ou_a", 0]);
   });
 
   test("shows only offered people as the initial selection", () => {
